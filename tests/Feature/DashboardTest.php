@@ -1,0 +1,438 @@
+<?php
+
+use App\Enums\BackupFileStatus;
+use App\Enums\DeploymentStatus;
+use App\Enums\ServerStatus;
+use App\Enums\ServiceStatus;
+use App\Enums\UserRole;
+use App\Enums\WorkerStatus;
+use App\Facades\SSH;
+use App\Jobs\Server\UpdateJob;
+use App\Jobs\Server\UpdateKernelJob;
+use App\Models\Backup;
+use App\Models\BackupFile;
+use App\Models\Deployment;
+use App\Models\PluginError;
+use App\Models\Project;
+use App\Models\Site;
+use App\Models\StorageProvider;
+use App\Models\User;
+use App\Models\Worker;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager as BackupSchema;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SitePlan;
+use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRun;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Item;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Report;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Viewer;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Console\TickCommand;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Database\SchemaManager;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Http\Middleware\InjectNavigation;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Jobs\InspectServerJob;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Models\ServerCheck;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Plugin;
+use App\Vito\Plugins\Wrklst\VitoDashboard\ServerFeatures\OpenDashboard;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Urls;
+use App\Vito\Plugins\Wrklst\VitoDockerOverview\Database\SchemaManager as DockerSchema;
+use App\Vito\Plugins\Wrklst\VitoDockerOverview\Models\DockerAction;
+use App\Vito\Plugins\Wrklst\VitoDockerOverview\Models\DockerServer;
+use App\Vito\Plugins\Wrklst\VitoSiteMonitor\Database\SchemaManager as MonitorSchema;
+use App\Vito\Plugins\Wrklst\VitoSiteMonitor\Models\Monitor;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Database\SchemaManager as WordpressSchema;
+use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+require_once __DIR__.'/../fixtures.php';
+
+uses(TestCase::class, RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->travelTo('2026-12-16 10:00:00');
+
+    foreach ([SchemaManager::class, BackupSchema::class, DockerSchema::class, MonitorSchema::class, WordpressSchema::class] as $schema) {
+        $schema::forget();
+    }
+
+    $this->user->update(['is_admin' => true]);
+    $this->actingAs($this->user);
+    $plugin = new Plugin;
+    $plugin->install();
+    $plugin->boot();
+
+    $this->server->update(['name' => 'web-one', 'status' => ServerStatus::READY, 'auto_update' => true]);
+    $this->site->update(['domain' => 'shop.example']);
+    vdCheck($this->server);
+
+    // What is on the list, as "level: title".
+    $this->list = fn (string $area, ?User $user = null): array => array_map(
+        fn (Item $item): string => "{$item->level}: {$item->title}",
+        Report::for(new Viewer($user ?? $this->user, $this->user->allServers()->orderBy('name')->get()))->sections[$area],
+    );
+});
+
+test('a vito where nothing is wrong has an empty list, and says what nobody watches', function (): void {
+    $this->get(Urls::to())->assertOk()
+        ->assertSee('Nothing needs your attention.')
+        ->assertSee('Watched: Servers, Deployments, Vito plugins.')
+        ->assertSee('Not watched: Docker. The plugin Docker Overview is not installed or switched off.')
+        ->assertSee('Not watched: Backups.')->assertSee('Not watched: Sites.')->assertSee('Not watched: WordPress.');
+
+    ServerCheck::query()->delete();
+    $this->get(Urls::to())->assertOk()->assertDontSee('Nothing needs your attention.')->assertSee('Not asked yet: web-one.');
+});
+
+test('updates, a restart, failed services and full disks of a server are listed', function (): void {
+    SSH::fake(vdOutput());
+    $worker = Worker::factory()->create(['id' => 12, 'server_id' => $this->server->id, 'site_id' => $this->site->id, 'name' => 'queue', 'status' => WorkerStatus::RUNNING]);
+    InspectServerJob::start($this->server);
+
+    expect(($this->list)('Servers'))->toBe([
+        'urgent: Process queue does not run',
+        'urgent: Service php8.5-fpm failed',
+        'todo: Disk 85 % full',
+        'urgent: Disk 99 % full',
+        'todo: 1 security update and 1 more',
+        // It restarts the server, so "Restart needed" is not said on top.
+        'todo: 2 security updates, with a restart',
+    ]);
+
+    $page = $this->get(Urls::to())->assertOk()
+        ->assertSeeInOrder(['6 things to do', 'Now', 'Process queue does not run', 'web-one', 'shop.example · php artisan queue:work · Exited too quickly', 'Servers', 'libssl3t64, tzdata']);
+
+    $page->assertSee(Urls::to("servers/{$this->server->id}/update"))->assertSee(Urls::to("servers/{$this->server->id}/kernel"))->assertDontSee(Urls::to("servers/{$this->server->id}/restart"));
+
+    // Known to Vito and to supervisor: one line.
+    $worker->update(['status' => WorkerStatus::FAILED]);
+    expect(array_filter(($this->list)('Servers'), fn (string $line): bool => str_contains($line, 'Process')))->toHaveCount(1);
+});
+
+test('what vito knows of its servers is listed', function (): void {
+    $this->server->update(['auto_update' => false]);
+    $this->server->services()->where('name', 'redis')->update(['status' => ServiceStatus::STOPPED]);
+    $this->server->services()->where('name', 'nginx')->update(['status' => ServiceStatus::FAILED]);
+    expect(($this->list)('Servers'))->toBe(['urgent: nginx failed', 'todo: redis is stopped', 'todo: Automatic updates are off']);
+
+    $this->server->update(['status' => ServerStatus::DISCONNECTED]);
+    expect(($this->list)('Servers'))->toBe(['urgent: Not reachable']);
+
+    $this->server->update(['status' => ServerStatus::UPDATING]);
+    expect(($this->list)('Servers'))->toBe(['busy: Being updated']);
+});
+
+test('a server that cannot be asked keeps what was known, and an old answer is called old', function (): void {
+    vdCheck($this->server, ['reboot_required' => true]);
+    SSH::fake()->execWillFail();
+    InspectServerJob::start($this->server);
+
+    expect(($this->list)('Servers'))->toBe(['todo: Could not be asked what it needs', 'todo: Restart needed'])
+        ->and(ServerCheck::query()->first()->isDue($this->server))->toBeFalse();
+    $this->travel(11)->minutes();
+    expect(ServerCheck::query()->first()->isDue($this->server))->toBeTrue();
+
+    vdCheck($this->server, ['checked_at' => now()->subHours(4)]);
+    expect(($this->list)('Servers'))->toBe(['todo: Not asked since 4 hours ago']);
+});
+
+test('a server is updated and restarted from the page', function (): void {
+    Queue::fake();
+    SSH::fake();
+    $url = fn (string $action): string => Urls::to("servers/{$this->server->id}/{$action}", ['embed' => 1]);
+
+    $this->post($url('update'))->assertRedirect(Urls::to('', ['embed' => 1]))->assertSessionHas('vito-dashboard.status', 'web-one is being updated.');
+    Queue::assertPushed(UpdateJob::class);
+    expect($this->server->refresh()->status)->toBe(ServerStatus::UPDATING)->and(($this->list)('Servers'))->toBe(['busy: Being updated']);
+
+    // Not twice, and nothing while it is under way.
+    $this->post($url('restart'))->assertSessionHas('vito-dashboard.status', 'web-one is busy or not reachable. Nothing was started.');
+
+    // The update went through, the server was not asked again yet: still on its way, then known anew.
+    $this->server->refresh()->update(['status' => ServerStatus::READY]);
+    expect(($this->list)('Servers'))->toBe(['busy: Being updated']);
+    $this->travel(4)->minutes();
+    expect(ServerCheck::query()->first()->isDue($this->server->refresh()))->toBeTrue();
+    vdCheck($this->server);
+    expect(($this->list)('Servers'))->toBe([]);
+
+    $this->post($url('kernel'))->assertRedirect();
+    Queue::assertPushed(UpdateKernelJob::class);
+    $this->server->refresh()->update(['status' => ServerStatus::READY]);
+    $this->travel(1)->minutes();
+    vdCheck($this->server);
+
+    $this->post($url('restart'))->assertRedirect();
+    SSH::assertExecutedContains('sudo reboot');
+    expect($this->server->refresh()->status)->toBe(ServerStatus::DISCONNECTED)->and(($this->list)('Servers'))->toBe(['busy: Restarting']);
+
+    // One that does not come back is no longer called restarting.
+    $this->travel(31)->minutes();
+    expect(($this->list)('Servers'))->toBe(['urgent: Not reachable']);
+
+    $this->post(Urls::to("servers/{$this->server->id}/delete"))->assertNotFound();
+});
+
+test('the round asks the servers that are due, once', function (): void {
+    app(Kernel::class)->registerCommand(app(TickCommand::class));
+    Queue::fake();
+
+    $this->artisan('vito-dashboard:tick')->assertSuccessful();
+    Queue::assertNothingPushed();
+
+    $this->travel(60)->minutes();
+    $this->artisan('vito-dashboard:tick');
+    $this->artisan('vito-dashboard:tick');
+    Queue::assertPushed(InspectServerJob::class, 1);
+
+    // Vito installed updates by itself: what is known is out of date.
+    vdCheck($this->server, ['queued_at' => null]);
+    $this->server->update(['last_update_check' => now()->addMinute()]);
+    $this->artisan('vito-dashboard:tick');
+    Queue::assertPushed(InspectServerJob::class, 2);
+
+    ServerCheck::query()->create(['server_id' => 9999]);
+    $this->artisan('vito-dashboard:tick');
+    expect(ServerCheck::query()->where('server_id', 9999)->exists())->toBeFalse();
+});
+
+test('sites that are down and certificates come from the site monitor', function (): void {
+    vdPlugin('VitoSiteMonitor');
+    app(MonitorSchema::class)->ensureInstalled();
+    $monitor = Monitor::query()->create(['site_id' => $this->site->id, 'server_id' => $this->server->id, 'domain' => 'shop.example', 'status' => Monitor::DOWN, 'consecutive_failures' => 3,
+        'failing_since' => now()->subHour(), 'last_checked_at' => now(), 'last_error' => 'HTTP 500', 'certificate_expires_at' => now()->addDays(9)->addHour()]);
+
+    expect(($this->list)('Sites'))->toBe(['urgent: shop.example is down']);
+    $this->get(Urls::to())->assertSee('HTTP 500.')->assertSee('1 hour ago');
+
+    $monitor->update(['status' => Monitor::UP, 'consecutive_failures' => 0]);
+    expect(($this->list)('Sites'))->toBe(['todo: Certificate of shop.example expires in 9 days']);
+
+    $monitor->update(['certificate_expires_at' => now()->addDays(2)->addHour()]);
+    expect(($this->list)('Sites'))->toBe(['urgent: Certificate of shop.example expires in 2 days']);
+
+    $monitor->update(['certificate_expires_at' => null, 'last_checked_at' => now()->subHours(2)]);
+    expect(($this->list)('Sites'))->toBe(['todo: 1 site is not being checked']);
+
+    $monitor->update(['paused' => true]);
+    expect(($this->list)('Sites'))->toBe([]);
+});
+
+test('backups that failed, are missing or were never set up are listed', function (): void {
+    vdPlugin('VitoBackupPolicies');
+    expect(($this->list)('Backups'))->toBe(['todo: 1 site is not backed up']);
+
+    $plan = SitePlan::query()->create(['site_id' => $this->site->id, 'server_id' => $this->server->id, 'storage_id' => 1, 'enabled' => true]);
+    expect(($this->list)('Backups'))->toBe([]);
+
+    $run = function (string $status, int $hoursAgo): void {
+        $run = SiteRun::query()->create(['site_id' => $this->site->id, 'server_id' => $this->server->id, 'storage_id' => 1, 'domain' => 'shop.example', 'status' => $status, 'message' => $status === 'failed' ? 'No space left on device' : null, 'finished_at' => now()->subHours($hoursAgo)]);
+        $run->forceFill(['created_at' => now()->subHours($hoursAgo)])->saveQuietly();
+    };
+
+    $run(SiteRun::CREATED, 30);
+    $run(SiteRun::FAILED, 6);
+    expect(($this->list)('Backups'))->toBe(['todo: Backup of shop.example failed']);
+
+    // The second night without one.
+    $this->travel(10)->hours();
+    expect(($this->list)('Backups'))->toBe(['urgent: Backup of shop.example failed']);
+    $this->get(Urls::to())->assertSee('The last good one is from 1 day ago. No space left on device');
+
+    $run(SiteRun::CREATED, 0);
+    expect(($this->list)('Backups'))->toBe([]);
+
+    $this->travel(40)->hours();
+    expect(($this->list)('Backups'))->toBe(['urgent: No new backup of shop.example']);
+
+    $plan->update(['enabled' => false]);
+    expect(($this->list)('Backups'))->toBe([]);
+
+    $storage = StorageProvider::factory()->create(['user_id' => $this->user->id]);
+    $backup = Backup::factory()->create(['server_id' => $this->server->id, 'storage_id' => $storage->id, 'type' => 'file', 'path' => '/srv/data']);
+    BackupFile::factory()->create(['backup_id' => $backup->id, 'status' => BackupFileStatus::FAILED]);
+    expect(($this->list)('Backups'))->toBe(['urgent: Backup of /srv/data failed']);
+    BackupFile::factory()->create(['backup_id' => $backup->id]);
+    expect(($this->list)('Backups'))->toBe([]);
+});
+
+test('containers that are down and projects with an update come from the docker overview', function (): void {
+    vdPlugin('VitoDockerOverview');
+    app(DockerSchema::class)->ensureInstalled();
+    $record = DockerServer::query()->create(['server_id' => $this->server->id, 'status' => DockerServer::CHECKED, 'docker_version' => '29.1', 'compose_version' => '5.0', 'checked_at' => now(),
+        'containers' => [
+            vdContainer('web'),
+            vdContainer('worker', ['health' => 'unhealthy']),
+            vdContainer('mail', ['state' => 'restarting']),
+            vdContainer('search', ['state' => 'exited', 'exit_code' => 1]),
+            vdContainer('cron', ['state' => 'exited', 'exit_code' => 143]),
+            vdContainer('migrate', ['state' => 'exited', 'restart_policy' => 'no', 'started_at' => '2026-12-01T06:00:00Z', 'finished_at' => '2026-12-01T06:00:20Z']),
+        ],
+        'updates' => ['example/web:1.0.0' => ['state' => DockerServer::CURRENT, 'newer' => ['1.2.0'], 'newest' => '1.2.0']]]);
+
+    expect(($this->list)('Docker'))->toBe([
+        'todo: helpdesk · cron is stopped',
+        'urgent: helpdesk · mail keeps restarting',
+        'urgent: helpdesk · search crashed (exit code 1)',
+        'urgent: helpdesk · worker is unhealthy',
+        'todo: helpdesk has an update',
+    ]);
+    $this->get(Urls::to())->assertSee('web 1.0.0 → 1.2.0');
+
+    // Stopped on the Docker page: meant to be. Left out of "Update all": taken care of by hand.
+    DockerAction::query()->create(['server_id' => $this->server->id, 'scope' => DockerAction::CONTAINER, 'target' => 'helpdesk-cron-1', 'action' => 'stop', 'status' => DockerAction::DONE]);
+    $record->update(['manual_projects' => ['helpdesk']]);
+    expect(($this->list)('Docker'))->toHaveCount(3)->each->toStartWith('urgent');
+
+    $record->update(['checked_at' => now()->subDay(), 'containers' => []]);
+    expect(($this->list)('Docker'))->toBe(['todo: Containers not checked since 1 day ago']);
+    $record->update(['status' => DockerServer::FAILED, 'error' => 'no']);
+    expect(($this->list)('Docker'))->toBe(['todo: Docker could not be asked']);
+
+    // Of a server that is away its containers are not told of one by one.
+    $this->server->update(['status' => ServerStatus::DISCONNECTED]);
+    expect(($this->list)('Docker'))->toBe([]);
+});
+
+test('updates of wordpress sites come from the wordpress overview', function (): void {
+    vdPlugin('VitoWordpressOverview');
+    app(WordpressSchema::class)->ensureInstalled();
+    $site = WordpressSite::query()->create(['site_id' => $this->site->id, 'server_id' => $this->server->id, 'status' => WordpressSite::CHECKED, 'wp_version' => '6.9', 'core_update_version' => '6.9.1', 'checked_at' => now(),
+        'plugin_updates' => 1, 'plugins' => [['name' => 'woocommerce', 'title' => 'WooCommerce', 'update' => 'available', 'update_version' => '10.4']]]);
+
+    expect(($this->list)('WordPress'))->toBe(['todo: shop.example: 2 updates']);
+    $this->get(Urls::to())->assertSee('WordPress 6.9.1, WooCommerce 10.4');
+
+    $site->update(['update_status' => WordpressSite::UPDATING, 'update_started_at' => now()]);
+    expect(($this->list)('WordPress'))->toBe(['busy: shop.example is being updated']);
+
+    $site->update(['update_status' => WordpressSite::UPDATE_FAILED]);
+    expect(($this->list)('WordPress'))->toBe(['urgent: shop.example: the update failed, 2 updates waiting']);
+
+    $site->update(['update_status' => null, 'core_update_version' => null, 'plugin_updates' => 0, 'plugins' => []]);
+    expect(($this->list)('WordPress'))->toBe([]);
+
+    $site->update(['checked_at' => now()->subDay()]);
+    expect(($this->list)('WordPress'))->toBe(['todo: 1 WordPress site not checked lately']);
+});
+
+test('the last deployment of a site counts, and plugins are for administrators', function (): void {
+    Deployment::factory()->create(['site_id' => $this->site->id, 'status' => DeploymentStatus::FAILED]);
+    expect(($this->list)('Deployments'))->toBe(['todo: Deployment of shop.example failed']);
+    Deployment::factory()->create(['site_id' => $this->site->id]);
+    expect(($this->list)('Deployments'))->toBe([]);
+
+    vdPlugin('VitoDashboard', ['name' => 'Dashboard', 'updates_available' => true]);
+    $broken = vdPlugin('Other', ['name' => 'Other', 'is_enabled' => false]);
+    PluginError::query()->create(['plugin_id' => $broken->id, 'error_type' => 'Error', 'error_message' => 'It fell over', 'is_fatal' => false, 'occurred_at' => now()]);
+    expect(($this->list)('Vito plugins'))->toBe(['todo: Dashboard has a new version', 'urgent: Other was switched off by an error']);
+
+    $this->user->update(['is_admin' => false]);
+    $this->get(Urls::to())->assertOk()->assertDontSee('It fell over')->assertDontSee('Vito plugins');
+});
+
+test('a source that fails says so and leaves the others alone', function (): void {
+    vdPlugin('VitoDockerOverview');
+    app(DockerSchema::class)->ensureInstalled();
+    Schema::drop(DockerSchema::ACTIONS);
+    vdCheck($this->server, ['reboot_required' => true]);
+
+    $this->get(Urls::to())->assertOk()->assertSee('Docker: cannot be read')->assertSee('Restart needed');
+});
+
+test('a person sees the servers of their projects, and only who may change them can act', function (): void {
+    vdCheck($this->server, ['reboot_required' => true]);
+    $url = Urls::to("servers/{$this->server->id}/restart");
+
+    $member = User::factory()->create();
+    $this->server->project->users()->create(['user_id' => $member->id, 'role' => UserRole::USER]);
+    $member->update(['current_project_id' => $this->server->project_id]);
+    $this->actingAs($member);
+    $this->get(Urls::to())->assertOk()->assertSee('Restart needed')->assertDontSee($url);
+    $this->post($url)->assertForbidden();
+
+    $stranger = User::factory()->create();
+    $project = Project::factory()->create();
+    $project->users()->create(['user_id' => $stranger->id, 'role' => UserRole::OWNER]);
+    $stranger->update(['current_project_id' => $project->id]);
+    $this->actingAs($stranger);
+    $this->get(Urls::to())->assertOk()->assertDontSee('web-one');
+    $this->post($url)->assertNotFound();
+    $this->getJson(Urls::to('summary'))->assertExactJson(['urgent' => 0, 'todo' => 0]);
+
+    auth()->logout();
+    $this->get(Urls::to())->assertRedirect();
+    $this->post($url)->assertRedirect();
+    expect(ServerCheck::query()->first()->action)->toBeNull();
+});
+
+test('the servers are asked from the page, and the page refreshes sooner meanwhile', function (): void {
+    Queue::fake();
+    expect((string) $this->get(Urls::to())->getContent())->toContain('http-equiv="refresh" content="60"');
+
+    $this->post(Urls::to('check'))->assertRedirect(Urls::to());
+    $this->post(Urls::to('check'))->assertRedirect(Urls::to());
+    Queue::assertPushed(InspectServerJob::class, 1);
+    expect((string) $this->get(Urls::to())->getContent())->toContain('http-equiv="refresh" content="10"')->toContain('asking the servers');
+});
+
+test('the list of a project is there for programs', function (): void {
+    vdCheck($this->server, ['reboot_required' => true]);
+    $path = "/api/projects/{$this->server->project_id}/attention";
+
+    Sanctum::actingAs($this->user, ['read']);
+    $this->getJson($path)->assertOk()->assertJson(['urgent' => 0, 'todo' => 1, 'items' => [['area' => 'Servers', 'title' => 'Restart needed', 'server' => 'web-one']], 'not_watched' => ['Docker' => 'Docker Overview']]);
+
+    $stranger = User::factory()->create();
+    Sanctum::actingAs($stranger, ['read']);
+    expect($this->getJson($path)->status())->toBeIn([403, 404]);
+});
+
+test('names from servers and sites are text on the page', function (): void {
+    $this->server->update(['name' => '<script>alert(1)</script>']);
+    vdCheck($this->server, ['reboot_required' => true, 'units' => [['name' => 'x', 'description' => '<img src=x>']]]);
+
+    $this->get(Urls::to())->assertOk()->assertDontSee('<script>alert(1)</script>', false)->assertDontSee('<img src=x>', false);
+});
+
+test('the navigation script goes on the pages of vito, not on the page itself, and can be switched off', function (): void {
+    $page = (string) $this->get('/servers')->assertOk()->getContent();
+    expect($page)->toContain(InjectNavigation::MARKER);
+    preg_match('/<script src="([^"]+attention[^"]+navigation\.js)"/', $page, $match);
+    $this->get($match[1])->assertOk()->assertHeader('Content-Type', 'text/javascript; charset=UTF-8');
+
+    expect((string) $this->get(Urls::to())->getContent())->not->toContain(InjectNavigation::MARKER)->and(Urls::inVito())->toEndWith('/servers?attention=all');
+
+    config(['vito-dashboard.vito_navigation' => false]);
+    expect((string) $this->get('/servers')->getContent())->not->toContain(InjectNavigation::MARKER)->and(Urls::inVito())->toBe(Urls::to());
+
+    (new Plugin)->boot();
+    expect((new OpenDashboard($this->server))->form()?->toArray())->toBeArray();
+});
+
+test('forty sites with updates are read in a fixed number of queries', function (): void {
+    foreach (['VitoSiteMonitor', 'VitoBackupPolicies', 'VitoDockerOverview', 'VitoWordpressOverview'] as $plugin) {
+        vdPlugin($plugin);
+    }
+
+    $count = function (): int {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->get(Urls::to())->assertOk();
+
+        return count(DB::getQueryLog());
+    };
+
+    $count();
+    $few = $count();
+
+    foreach (range(1, 40) as $number) {
+        $site = Site::factory()->create(['server_id' => $this->server->id, 'domain' => "site-{$number}.example"]);
+        WordpressSite::query()->create(['site_id' => $site->id, 'server_id' => $this->server->id, 'status' => WordpressSite::CHECKED, 'wp_version' => '6.9', 'core_update_version' => '6.9.1', 'checked_at' => now()]);
+        Monitor::query()->create(['site_id' => $site->id, 'server_id' => $this->server->id, 'domain' => $site->domain, 'status' => Monitor::DOWN, 'last_checked_at' => now()]);
+    }
+
+    expect($count())->toBeLessThanOrEqual($few + 3);
+});

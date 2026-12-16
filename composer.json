@@ -1,0 +1,58 @@
+{
+    "$schema": "https://raw.githubusercontent.com/vitodeploy/plugins/main/schema/manifest.schema.json",
+    "name": "wrklst/vito-dashboard",
+    "description": "One page in VitoDeploy with everything that needs attention: security updates, restarts, failed backups, sites and containers that are down, WordPress and Docker updates.",
+    "version": "0.1.0",
+    "type": "vito-plugin",
+    "license": "AGPL-3.0-only",
+    "keywords": [
+        "vitodeploy",
+        "vitodeploy-plugin",
+        "dashboard",
+        "monitoring",
+        "updates"
+    ],
+    "authors": [
+        {
+            "name": "WrkLst",
+            "homepage": "https://github.com/wrklst"
+        }
+    ],
+    "require": {
+        "php": "^8.4"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.10"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\Vito\\Plugins\\Wrklst\\VitoDashboard\\": ""
+        },
+        "exclude-from-classmap": [
+            "/tests/"
+        ]
+    },
+    "scripts": {
+        "lint": "pint",
+        "lint:test": "pint --test"
+    },
+    "extra": {
+        "vito": {
+            "name": "Dashboard",
+            "categories": [
+                "monitoring"
+            ],
+            "homepage": "https://github.com/wrklst/vito-dashboard",
+            "repository": "https://github.com/wrklst/vito-dashboard",
+            "author": {
+                "name": "WrkLst",
+                "github": "wrklst"
+            },
+            "official": false,
+            "min_vito_version": "4.0.0"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

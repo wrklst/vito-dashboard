@@ -1,0 +1,98 @@
+# Dashboard for VitoDeploy
+
+A plugin for [VitoDeploy](https://github.com/vitodeploy/vito) with one page that answers one question: what do I have
+to do? It shows only what needs attention. What is fine is not on it.
+
+## What is on it
+
+What is urgent stands at the top in one card, "Now". Everything else follows by area.
+
+| Area | Urgent | To do | Known from |
+| --- | --- | --- | --- |
+| Sites | A site is down; its certificate expires within 3 days | A certificate expires within 14 days; sites are no longer checked | [Site Monitor](https://github.com/wrklst/vito-site-monitor) |
+| Servers | Not reachable; a service failed; a background process does not run; a disk is 90 % full | Updates, with the number of security updates; a restart is needed; a disk is 80 % full; a service is stopped; automatic updates are off | Vito and this plugin |
+| Backups | No good backup for 36 hours; one of Vito's own backups failed | The last backup failed, an earlier one is recent; a site is not backed up | [Backup Policies](https://github.com/wrklst/vito-backup-policies) |
+| Docker | A container is unhealthy, keeps restarting or crashed; an update or a restart failed | A container is stopped; a project has an update | [Docker Overview](https://github.com/wrklst/vito-docker-overview) |
+| WordPress | An update failed | Updates of WordPress, its plugins and themes; a site could not be checked | [WordPress Overview](https://github.com/wrklst/vito-wordpress-overview) |
+| Deployments | | The last deployment of a site failed | Vito |
+| Vito plugins (administrators) | Vito switched a plugin off because it failed | A plugin has a new version | Vito |
+
+An area whose plugin is not installed is named at the bottom as not watched, so an empty page never means more than it
+says. The same goes for findings that are old, for a server that could not be asked and for a source that fails: each
+is a line on the list.
+
+Decisions are respected and not listed: a paused site, a backup plan that is switched off, a container that was stopped
+on the Docker page within the last 7 days, a project that is left out of "Update all".
+
+"Update", "Update and restart" and "Restart" do what the buttons of the server in Vito do, after a question. Everything
+else has a button that opens the page where it is taken care of.
+
+## Where it is
+
+- **At the top of Vito's main navigation**, with the number of things to do: red when something is urgent, grey
+  otherwise. Vito has no hook for plugins to add navigation, so a small script is added to Vito's pages for this; set
+  `vito-dashboard.vito_navigation` to `false` to keep Vito's pages untouched.
+- **At `/attention`**, the same page on its own.
+- **In the Features of every server**, as "Dashboard → Open".
+
+## How it knows what a server needs
+
+Every server is asked over SSH once an hour, and again after an update or a restart. One session, nothing is changed:
+`apt-get -s` (a simulation) for what would be installed, `/var/run/reboot-required`, `systemctl list-units --failed`,
+`supervisorctl status` and `df`.
+
+The number of updates can differ from the one Vito shows. Vito counts every package that has a newer version, also those
+Ubuntu holds back for now because it hands updates out in phases. Here only what an update would install is counted.
+The package lists themselves are refreshed by Vito, every night at 02:00.
+
+The scheduler of Vito and a worker for its queue `ssh` have to run, as Vito needs them itself. Twice a day GitHub is
+asked for new versions of the installed plugins, as the button in Admin → Plugins does.
+
+## Settings
+
+Create `config/vito-dashboard.php` in the Vito installation with the keys that differ, and rebuild the configuration
+cache if Vito uses one (`php artisan config:cache`).
+
+| Key | Default | |
+| --- | --- | --- |
+| `check_interval_minutes` | 60 | How often every server is asked |
+| `backup_max_age_hours` | 36 | From when on a missing backup is urgent |
+| `disk_warning_percent`, `disk_urgent_percent` | 80, 90 | Space and number of files |
+| `certificate_warning_days`, `certificate_urgent_days` | 14, 3 | |
+| `check_plugin_updates` | `true` | Ask GitHub twice a day for new versions of the plugins |
+| `vito_navigation` | `true` | The entry in Vito's navigation |
+| `drop_tables_on_uninstall` | `false` | |
+
+## Who can do what
+
+Everybody sees what concerns the servers of their own projects. Updating and restarting takes write access to the
+project of the server, as in Vito. Plugins are shown to administrators only.
+
+## API
+
+`GET /api/projects/{project}/attention` with an API key of Vito that may read: `urgent` and `todo` (numbers), `items`
+(`area`, `level`, `title`, `detail`, `server`, `server_id`, `since`, `url`) and `not_watched`.
+
+## Installation
+
+In Vito: **Admin → Plugins**, install the plugin from this repository's URL, then enable it. It creates one table of its
+own (`vito_dashboard_servers`) and changes none of Vito's. The servers are asked for the first time within five minutes.
+
+## Limitations
+
+- It is a page, not an alarm: nothing is sent. The plugins it reads from send their own messages.
+- It knows what the other plugins last found out. "Check servers now" asks the servers, not the other plugins.
+- It uses the classes of the other plugins to say the same as their pages. When one of them changes, its area says that
+  it cannot be read until this plugin follows.
+- Updates are read from apt, so from Debian and Ubuntu only.
+- The entry in Vito's navigation relies on Vito's markup and silently does nothing when that changes.
+
+## Development
+
+`bin/ci` keeps a checkout of Vito in `.vito/`, installs the plugin and the four it reads from into it (from checkouts
+next to this one, or from GitHub) and runs code style, static analysis, the tests and a check with cached routes and
+configuration. `VITO_REF=4.x bin/ci` does the same against the moving release branch, `bin/fix` applies the code style.
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE), the license of VitoDeploy itself.
