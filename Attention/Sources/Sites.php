@@ -31,6 +31,8 @@ class Sites extends Source
 
         $items = [];
         $waiting = [];
+        $online = [];
+        $certificates = [];
         // Three rounds without a look at a site: the monitor itself stands still.
         $late = now()->subSeconds(max(1800, 3 * Settings::intervalSeconds()));
 
@@ -43,6 +45,14 @@ class Sites extends Source
 
             $days = $monitor->certificateDaysLeft();
 
+            $unchecked = ($monitor->last_checked_at ?? $monitor->getAttribute('created_at'))?->lt($late) ?? true;
+            // One check that failed is not an outage yet.
+            $online[] = in_array($monitor->state(), ['up', 'failing'], true) && ! $unchecked;
+
+            if ($days !== null) {
+                $certificates[] = $days > (int) config('vito-dashboard.certificate_warning_days', 14);
+            }
+
             if ($monitor->state() === 'down') {
                 $items[] = new Item(Item::URGENT, "{$monitor->domain} is down", self::line(Alerter::reason($monitor).' '.Alerter::origin($monitor), 400), $server, Urls::inVito(), since: $monitor->failing_since);
             } elseif ($days !== null && $days <= (int) config('vito-dashboard.certificate_warning_days', 14)) {
@@ -53,7 +63,7 @@ class Sites extends Source
                 );
             }
 
-            if ($server->status === ServerStatus::READY && ($monitor->last_checked_at ?? $monitor->getAttribute('created_at'))?->lt($late)) {
+            if ($server->status === ServerStatus::READY && $unchecked) {
                 $waiting[] = $monitor->domain;
             }
         }
@@ -61,6 +71,10 @@ class Sites extends Source
         if ($waiting !== []) {
             $items[] = new Item(Item::TODO, count($waiting).' '.(count($waiting) === 1 ? 'site is' : 'sites are').' not being checked', self::some($waiting).'. Are the scheduler and the queue of Vito running?', url: Urls::inVito());
         }
+
+        $paused = Monitor::query()->whereIn('server_id', $viewer->serverIds())->where('paused', true)->count();
+        $this->count($online, 'online', $paused > 0 ? "{$paused} paused" : '');
+        $this->count($certificates, count($certificates) === 1 ? 'certificate fine' : 'certificates fine');
 
         return $items;
     }

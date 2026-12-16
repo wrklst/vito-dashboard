@@ -71,12 +71,19 @@
         .card li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 12px 8px 16px; }
         .card li + li { border-top: 1px solid var(--border); }
         .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--todo); }
+        .dot.ok { background: var(--ok); }
         .dot.urgent { background: var(--bad); }
         .dot.busy { background: var(--busy); }
         .what { flex: 1 1 260px; min-width: 0; }
         .what b { font-weight: 500; }
         .what p { font-size: 13px; }
         .tools { flex: none; display: flex; gap: 6px; margin-left: auto; }
+        .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 16px 0 0; }
+        .stat { padding: 12px 16px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+        .stat dt { font-weight: 600; margin-bottom: 4px; }
+        .stat dd { display: flex; gap: 8px; align-items: baseline; margin: 0; font-size: 13px; }
+        .stat .dot { position: relative; top: -1px; }
+        @media (max-width: 700px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stat { padding: 10px 12px; } }
         .notice { margin-top: 16px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); }
         .fine { padding: 40px 20px; text-align: center; }
         .fine svg { color: var(--ok); }
@@ -100,6 +107,22 @@
 
     @if (session('vito-dashboard.status'))
         <p class="notice" role="status">{{ session('vito-dashboard.status') }}</p>
+    @endif
+
+    @if ($report->stats !== [])
+        <dl class="stats">
+            @foreach ($report->stats as $label => $stats)
+                <div class="stat" data-stat="{{ $label }}">
+                    <dt>{{ $label }}</dt>
+                    @foreach ($stats as $stat)
+                        <dd>
+                            <span class="dot {{ $stat->ok() ? 'ok' : '' }}"></span>
+                            <span>{{ $stat->text() }}@if ($stat->note !== '') <span class="muted">· {{ $stat->note }}</span>@endif</span>
+                        </dd>
+                    @endforeach
+                </div>
+            @endforeach
+        </dl>
     @endif
 
     @foreach ($cards as $label => $items)

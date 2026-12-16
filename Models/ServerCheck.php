@@ -77,6 +77,15 @@ class ServerCheck extends Model
         return $this->checked_at !== null && $this->checked_at->lt(now()->subMinutes(3 * self::interval()));
     }
 
+    /**
+     * Whether it is known that nothing is waiting to be installed and no restart is due.
+     */
+    public function isCurrent(): bool
+    {
+        return $this->checked_at !== null && $this->error === null && ! $this->isStale() && ! $this->isBusy()
+            && ($this->warnings ?? []) === [] && ($this->packages ?? []) === [] && ! $this->reboot_required;
+    }
+
     public static function interval(): int
     {
         return max(5, (int) config('vito-dashboard.check_interval_minutes', 60));

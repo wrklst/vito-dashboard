@@ -32,9 +32,16 @@ class Servers extends Source
         $services = Service::query()->whereIn('server_id', $viewer->serverIds())->get()->groupBy('server_id');
         $workers = Worker::query()->whereIn('server_id', $viewer->serverIds())->with('site')->get()->keyBy('id');
         $items = [];
+        $reachable = [];
+        $current = [];
 
         foreach ($viewer->servers as $server) {
             $check = $checks->get($server->id);
+
+            if ($server->status !== ServerStatus::INSTALLING) {
+                $reachable[] = in_array($server->status, [ServerStatus::READY, ServerStatus::UPDATING], true);
+                $current[] = $server->status === ServerStatus::READY && $check !== null && $check->isCurrent();
+            }
 
             if ($server->status === ServerStatus::READY) {
                 array_push(
@@ -59,6 +66,9 @@ class Servers extends Source
 
             $item === null || $items[] = $item;
         }
+
+        $this->count($reachable, 'reachable');
+        $this->count($current, 'up to date');
 
         return $items;
     }

@@ -13,6 +13,9 @@ abstract class Source
     /** The plugin the findings come from, by the name of its directory. Null: from Vito or this plugin itself. */
     protected const ?string PLUGIN = null;
 
+    /** @var list<Stat> Counted while the items are put together. */
+    private array $stats = [];
+
     abstract public function label(): string;
 
     /**
@@ -43,6 +46,26 @@ abstract class Source
         return class_exists($class) && Plugin::query()->where('namespace', $class)->where('is_enabled', true)->exists()
             ? null
             : Str::headline(Str::after(static::PLUGIN, 'Vito'));
+    }
+
+    /**
+     * How many are as they should be. Known once the items were asked for.
+     *
+     * @return list<Stat>
+     */
+    public function stats(): array
+    {
+        return $this->stats;
+    }
+
+    /**
+     * @param  array<string, bool>|list<bool>  $each  For each one whether it is as it should be.
+     */
+    protected function count(array $each, string $what, string $note = '', bool $complete = true): void
+    {
+        if ($each !== []) {
+            $this->stats[] = new Stat(count(array_filter($each)), count($each), $what, $note, $complete);
+        }
     }
 
     /**

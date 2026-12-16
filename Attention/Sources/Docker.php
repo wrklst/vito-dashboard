@@ -19,6 +19,16 @@ use Illuminate\Support\Str;
  */
 class Docker extends Source
 {
+    /** @var list<bool> */
+    private array $running = [];
+
+    /** @var list<bool> */
+    private array $current = [];
+
+    private int $byHand = 0;
+
+    private int $unknown = 0;
+
     protected const ?string PLUGIN = 'VitoDockerOverview';
 
     public function label(): string
@@ -32,22 +42,27 @@ class Docker extends Source
 
         $actions = Listing::lastActions($viewer->serverIds());
         $items = [];
+        $unread = 0;
 
         foreach (DockerServer::query()->whereIn('server_id', $viewer->serverIds())->get() as $record) {
             $server = $viewer->server($record->server_id);
 
             // A server that is away is told of once, not with every container it has.
             if ($server === null || $server->status !== ServerStatus::READY) {
+                $unread += $record->hasDocker() ? 1 : 0;
+
                 continue;
             }
 
             if ($record->status === DockerServer::FAILED) {
+                $unread++;
                 $items[] = new Item(Item::TODO, 'Docker could not be asked', self::line($record->error), $server, Urls::inVito($server->id));
 
                 continue;
             }
 
             if ($record->hasDocker() && $record->checked_at !== null && $record->isStale()) {
+                $unread++;
                 $items[] = new Item(Item::TODO, 'Containers not checked since '.$record->checked_at->diffForHumans(), 'Are the scheduler and the queue "ssh" of Vito running?', $server, Urls::inVito($server->id));
             }
 
@@ -55,6 +70,10 @@ class Docker extends Source
                 array_push($items, ...$this->group($server, $group));
             }
         }
+
+        $note = $unread > 0 ? $unread.' '.Str::plural('server', $unread).' not checked' : '';
+        $this->count($this->running, count($this->running) === 1 ? 'container fine' : 'containers fine', $note, $unread === 0);
+        $this->count($this->current, count($this->current) === 1 ? 'project up to date' : 'projects up to date', implode(', ', array_filter([$this->byHand > 0 ? "{$this->byHand} updated by hand" : null, $this->unknown > 0 ? "{$this->unknown} not known" : null])), $unread === 0);
 
         return $items;
     }
@@ -67,6 +86,21 @@ class Docker extends Source
     {
         $url = Urls::inVito($server->id);
         $project = $group['project'];
+
+        foreach ($group['shown'] as $container) {
+            // One that did its work, or was stopped on the Docker page, is not missing.
+            if (! DockerServer::hasFinished($container) && ! ($container['state'] === 'exited' && $container['action']?->action === 'stop')) {
+                $this->running[] = $container['state'] === 'running' && ! $container['problem'];
+            }
+        }
+
+        if ($project !== null) {
+            // An image no registry could be asked about is not known to be the newest.
+            $known = ! in_array(null, array_column($group['shown'], 'update'), true) && ! in_array(DockerServer::UNKNOWN, array_column($group['shown'], 'update'), true);
+            $this->unknown += $known || $group['waiting'] ? 0 : 1;
+            $this->current[] = $known && ! $group['waiting'];
+            $this->byHand += $group['manual'] && $group['waiting'] ? 1 : 0;
+        }
 
         if ($group['action']?->isRunning()) {
             return [new Item(Item::BUSY, "{$project}: ".$group['action']->action.' is running', '', $server, $url)];
@@ -98,7 +132,7 @@ class Docker extends Source
             }
         }
 
-        if (! $group['manual'] && $group['canUpdate'] && $group['waiting']) {
+        if ($project !== null && ! $group['manual'] && $group['waiting']) {
             $moves = array_unique(array_map(fn (array $move): string => Str::afterLast($move['image'], '/')." {$move['from']} → {$move['to']}", $group['moves']));
             $items[] = new Item(Item::TODO, "{$project} has an update", self::some($moves !== [] ? $moves : $group['outdated']), $server, $url);
         } elseif ($project === null && $group['outdated'] !== []) {

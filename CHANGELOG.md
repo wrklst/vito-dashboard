@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- How things stand, at the top of the page: how many servers, WordPress sites, Docker projects and plugins are up to
+  date, how many sites are online and backed up, and how many certificates and containers are fine. What could not be checked
+  does not count as good. The API has the same numbers as `stats`.
+- A Docker project with a newer image that cannot be updated from the Docker page is listed, too.
+
 ## 0.1.0
 
 The first version.

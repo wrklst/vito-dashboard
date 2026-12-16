@@ -29,12 +29,17 @@ class Wordpress extends Source
 
         $items = [];
         $stale = [];
+        $current = [];
 
         $records = WordpressSite::query()->whereIn('server_id', $viewer->serverIds())->with('site')->get()
             ->sortBy(fn (WordpressSite $record): string => (string) $record->site?->domain);
 
         foreach ($records as $record) {
             $server = $viewer->server($record->server_id);
+
+            if ($record->site !== null && $record->isWordpress()) {
+                $current[] = $server?->status === ServerStatus::READY && $record->status !== WordpressSite::FAILED && ! $record->isStale() && ! $record->isUpdating() && $record->waiting() === [];
+            }
 
             if ($record->site === null || $server === null || $server->status !== ServerStatus::READY) {
                 continue;
@@ -75,6 +80,8 @@ class Wordpress extends Source
         if ($stale !== []) {
             $items[] = new Item(Item::TODO, count($stale).' WordPress '.Str::plural('site', count($stale)).' not checked lately', self::some($stale), url: Urls::inVito());
         }
+
+        $this->count($current, count($current) === 1 ? 'site up to date' : 'sites up to date');
 
         return $items;
     }

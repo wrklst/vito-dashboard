@@ -1,11 +1,14 @@
 # Dashboard for VitoDeploy
 
 A plugin for [VitoDeploy](https://github.com/vitodeploy/vito) with one page that answers one question: what do I have
-to do? It shows only what needs attention. What is fine is not on it.
+to do? What is fine is only counted; what needs attention is listed.
 
 ## What is on it
 
-What is urgent stands at the top in one card, "Now". Everything else follows by area.
+At the top it says how things stand: "All 10 up to date", "24 of 26 sites up to date", and the same for sites online,
+certificates, backups, containers and plugins. What could not be checked, or not lately, does not count as good.
+
+Below that, what is urgent stands in one card, "Now". Everything else follows by area.
 
 | Area | Urgent | To do | Known from |
 | --- | --- | --- | --- |
@@ -71,7 +74,8 @@ project of the server, as in Vito. Plugins are shown to administrators only.
 ## API
 
 `GET /api/projects/{project}/attention` with an API key of Vito that may read: `urgent` and `todo` (numbers), `items`
-(`area`, `level`, `title`, `detail`, `server`, `server_id`, `since`, `url`) and `not_watched`.
+(`area`, `level`, `title`, `detail`, `server`, `server_id`, `since`, `url`), `stats` (by area: `what`, `good`,
+`total`, `ok`, `note`) and `not_watched`.
 
 ## Installation
 

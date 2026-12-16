@@ -26,8 +26,10 @@ class Plugins extends Source
     public function items(Viewer $viewer): array
     {
         $items = [];
+        $current = [];
 
         foreach (Plugin::query()->where('is_installed', true)->orderBy('name')->get() as $plugin) {
+            $current[] = ! $plugin->updates_available;
             $name = $plugin->name ?? $plugin->folder;
             $error = $plugin->is_enabled ? null : PluginError::query()->where('plugin_id', $plugin->id)->latest('id')->first();
 
@@ -40,6 +42,8 @@ class Plugins extends Source
                 $items[] = new Item(Item::TODO, "{$name} has a new version", "Installed is {$plugin->version}.", url: url('/admin/plugins'));
             }
         }
+
+        $this->count($current, 'up to date');
 
         return $items;
     }

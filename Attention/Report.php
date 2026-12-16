@@ -22,6 +22,9 @@ final class Report
     /** @var array<string, list<Item>> By the label of the source. */
     public array $sections = [];
 
+    /** @var array<string, list<Stat>> By the label of the source. Areas with nothing to count are left out. */
+    public array $stats = [];
+
     /** @var array<string, string> What is not watched, by label, with the plugin that would. */
     public array $missing = [];
 
@@ -45,6 +48,10 @@ final class Report
                 }
 
                 $report->sections[$label] = $source->items($viewer);
+
+                if ($source->stats() !== []) {
+                    $report->stats[$label] = $source->stats();
+                }
             } catch (Throwable $exception) {
                 // One source that fails must neither take the others along nor look as if all were well.
                 report($exception);

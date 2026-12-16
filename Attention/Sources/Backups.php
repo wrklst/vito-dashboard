@@ -38,6 +38,8 @@ class Backups extends Source
         $oldest = now()->subHours(max(1, (int) config('vito-dashboard.backup_max_age_hours', 36)));
         $items = [];
         $without = [];
+        $safe = [];
+        $off = 0;
 
         foreach ($sites as $site) {
             $server = $viewer->server($site->server_id);
@@ -45,12 +47,15 @@ class Backups extends Source
 
             if ($plan === null) {
                 $without[$site->server_id][] = $site->domain;
+                $safe[] = false;
 
                 continue;
             }
 
             // Switched off is somebody's decision.
             if (! $plan->enabled) {
+                $off++;
+
                 continue;
             }
 
@@ -58,6 +63,8 @@ class Backups extends Source
             $good = $runs->get($site->id)?->firstWhere('status', SiteRun::CREATED);
             // Without any good backup the plan itself has to be old enough to have had its night.
             $missing = ($good->created_at ?? $plan->getAttribute('created_at'))?->lt($oldest) ?? false;
+
+            $safe[] = $good !== null && ! $missing;
 
             if ($last?->status === SiteRun::FAILED || $missing) {
                 $items[] = new Item(
@@ -72,6 +79,8 @@ class Backups extends Source
         foreach ($without as $serverId => $domains) {
             $items[] = new Item(Item::TODO, count($domains).' '.(count($domains) === 1 ? 'site is' : 'sites are').' not backed up', self::some($domains), $viewer->server($serverId), Urls::server($serverId, 'backups'));
         }
+
+        $this->count($safe, count($safe) === 1 ? 'site backed up' : 'sites backed up', $off > 0 ? "{$off} switched off" : '');
 
         return [...$items, ...$this->native($viewer)];
     }

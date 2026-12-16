@@ -23,6 +23,7 @@ use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SitePlan;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRun;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Item;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Report;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Stat;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Viewer;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Console\TickCommand;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Database\SchemaManager;
@@ -435,4 +436,67 @@ test('forty sites with updates are read in a fixed number of queries', function 
     }
 
     expect($count())->toBeLessThanOrEqual($few + 3);
+});
+
+test('how things stand is counted, and what is not known is not good', function (): void {
+    foreach (['VitoSiteMonitor', 'VitoBackupPolicies', 'VitoDockerOverview', 'VitoWordpressOverview'] as $plugin) {
+        vdPlugin($plugin);
+    }
+
+    foreach ([MonitorSchema::class, BackupSchema::class, DockerSchema::class, WordpressSchema::class] as $schema) {
+        app($schema)->ensureInstalled();
+    }
+
+    $stats = fn (): array => array_map(
+        fn (array $stats): array => array_map(fn (Stat $stat): string => ($stat->ok() ? 'ok: ' : 'not: ').$stat->text().($stat->note === '' ? '' : " ({$stat->note})"), $stats),
+        Report::for(new Viewer($this->user, $this->user->allServers()->orderBy('name')->get()))->stats,
+    );
+
+    $second = Site::factory()->create(['server_id' => $this->server->id, 'domain' => 'blog.example']);
+
+    foreach ([$this->site, $second] as $site) {
+        $ids = ['site_id' => $site->id, 'server_id' => $this->server->id];
+        Monitor::query()->create([...$ids, 'domain' => $site->domain, 'status' => Monitor::UP, 'last_checked_at' => now(), 'certificate_expires_at' => now()->addDays(60)]);
+        SitePlan::query()->create([...$ids, 'storage_id' => 1, 'enabled' => true]);
+        SiteRun::query()->create([...$ids, 'storage_id' => 1, 'domain' => $site->domain, 'status' => SiteRun::CREATED]);
+        WordpressSite::query()->create([...$ids, 'status' => WordpressSite::CHECKED, 'wp_version' => '6.9', 'checked_at' => now()]);
+    }
+
+    $docker = DockerServer::query()->create(['server_id' => $this->server->id, 'status' => DockerServer::CHECKED, 'docker_version' => '29.1', 'compose_version' => '5.0', 'checked_at' => now(),
+        'containers' => [vdContainer('web'), vdContainer('migrate', ['state' => 'exited', 'restart_policy' => 'no'])],
+        'updates' => ['example/web:1.0.0' => ['state' => DockerServer::CURRENT], 'example/migrate:1.0.0' => ['state' => DockerServer::CURRENT]]]);
+
+    expect($stats())->toBe([
+        'Sites' => ['ok: All 2 online', 'ok: All 2 certificates fine'],
+        'Servers' => ['ok: 1 reachable', 'ok: 1 up to date'],
+        'Backups' => ['ok: All 2 sites backed up'],
+        'Docker' => ['ok: 1 container fine', 'ok: 1 project up to date'],
+        'WordPress' => ['ok: All 2 sites up to date'],
+        'Vito plugins' => ['ok: All 4 up to date'],
+    ]);
+    $this->get(Urls::to())->assertOk()->assertSeeInOrder(['All 2 online', '1 up to date', 'All 2 sites backed up', 'Nothing needs your attention.']);
+
+    // Something is wrong everywhere.
+    Monitor::query()->where('site_id', $second->id)->update(['status' => Monitor::DOWN, 'certificate_expires_at' => now()->addDays(5)]);
+    SitePlan::query()->where('site_id', $second->id)->update(['enabled' => false]);
+    WordpressSite::query()->where('site_id', $second->id)->update(['core_update_version' => '6.9.1']);
+    vdCheck($this->server, ['reboot_required' => true]);
+    $docker->update(['updates' => ['example/web:1.0.0' => ['state' => DockerServer::UNKNOWN]], 'containers' => [vdContainer('web', ['health' => 'unhealthy'])]]);
+    expect($stats())->toMatchArray([
+        'Sites' => ['not: 1 of 2 online', 'not: 1 of 2 certificates fine'],
+        'Servers' => ['ok: 1 reachable', 'not: 0 of 1 up to date'],
+        'Backups' => ['ok: 1 site backed up (1 switched off)'],
+        'Docker' => ['not: 0 of 1 container fine', 'not: 0 of 1 project up to date (1 not known)'],
+        'WordPress' => ['not: 1 of 2 sites up to date'],
+    ]);
+
+    // Nothing is known for sure any more: nobody asked for two days.
+    $this->travel(2)->days();
+    WordpressSite::query()->update(['core_update_version' => null]);
+    vdCheck($this->server, ['checked_at' => now()->subDays(2)]);
+    expect($stats())->toMatchArray([
+        'Sites' => ['not: 0 of 2 online', 'not: 1 of 2 certificates fine'],
+        'Servers' => ['ok: 1 reachable', 'not: 0 of 1 up to date'],
+        'WordPress' => ['not: 0 of 2 sites up to date'],
+    ]);
 });
