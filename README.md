@@ -18,7 +18,7 @@ Below that, what is urgent stands in one card, "Now". Everything else follows by
 | Docker | A container is unhealthy, keeps restarting or crashed; an update or a restart failed | A container is stopped; a project has an update | [Docker Overview](https://github.com/wrklst/vito-docker-overview) |
 | WordPress | An update failed | Updates of WordPress, its plugins and themes; a site could not be checked | [WordPress Overview](https://github.com/wrklst/vito-wordpress-overview) |
 | Deployments | | The last deployment of a site failed | Vito |
-| Vito plugins (administrators) | Vito switched a plugin off because it failed | A plugin has a new version | Vito |
+| Vito (administrators) | Vito switched a plugin off because it failed | A new version of Vito or of a plugin; plugins that would be lost with the container | GitHub, Docker Hub |
 
 An area whose plugin is not installed is named at the bottom as not watched, so an empty page never means more than it
 says. The same goes for findings that are old, for a server that could not be asked and for a source that fails: each
@@ -48,8 +48,36 @@ The number of updates can differ from the one Vito shows. Vito counts every pack
 Ubuntu holds back for now because it hands updates out in phases. Here only what an update would install is counted.
 The package lists themselves are refreshed by Vito, every night at 02:00.
 
-The scheduler of Vito and a worker for its queue `ssh` have to run, as Vito needs them itself. Twice a day GitHub is
-asked for new versions of the installed plugins, as the button in Admin → Plugins does.
+The scheduler of Vito and a worker for its queue `ssh` have to run, as Vito needs them itself. 
+
+## Versions
+
+The card "Versions" shows administrators which version of Vito and of each plugin is installed and whether a newer one is
+out. GitHub is asked twice a day and with "Check now". Nothing about the installation is sent along. Only stable versions
+count, unless a pre-release of Vito is installed. An answer counts for three days; after that the newest version is "not
+known".
+
+### Vito in Docker
+
+Vito publishes its images for ARM under tags of their own, such as `vitodeploy/vito:4.3.0-arm64`. A new version is on the
+list once the image for the machine Vito runs on can be pulled, with its name. Vito is not updated from the page: a
+container cannot replace itself. On the host, with the new tag in the compose file:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+The plugins only survive this when their directory is in a volume, as in Vito's installation guide. Where it is not, the
+list says so. Copy them out once and mount them:
+
+```sh
+docker cp <container>:/var/www/html/app/Vito/Plugins ./vito-plugins
+# in the compose file, under volumes of the service:
+#   - ./vito-plugins:/var/www/html/app/Vito/Plugins
+```
+
+A tag that moves (`latest-arm64`, `4.x-arm64`) can be rebuilt without a new version. That cannot be seen from inside the
+container and is not reported.
 
 ## Settings
 
@@ -62,20 +90,20 @@ cache if Vito uses one (`php artisan config:cache`).
 | `backup_max_age_hours` | 36 | From when on a missing backup is urgent |
 | `disk_warning_percent`, `disk_urgent_percent` | 80, 90 | Space and number of files |
 | `certificate_warning_days`, `certificate_urgent_days` | 14, 3 | |
-| `check_plugin_updates` | `true` | Ask GitHub twice a day for new versions of the plugins |
+| `check_plugin_updates` | `true` | Ask GitHub and Docker Hub twice a day for new versions of Vito and the plugins |
 | `vito_navigation` | `true` | The entry in Vito's navigation |
 | `drop_tables_on_uninstall` | `false` | |
 
 ## Who can do what
 
 Everybody sees what concerns the servers of their own projects. Updating and restarting takes write access to the
-project of the server, as in Vito. Plugins are shown to administrators only.
+project of the server, as in Vito. Vito and its plugins are shown to administrators only.
 
 ## API
 
 `GET /api/projects/{project}/attention` with an API key of Vito that may read: `urgent` and `todo` (numbers), `items`
 (`area`, `level`, `title`, `detail`, `server`, `server_id`, `since`, `url`), `stats` (by area: `what`, `good`,
-`total`, `ok`, `note`) and `not_watched`.
+`total`, `ok`, `note`), `versions` (administrators) and `not_watched`.
 
 ## Installation
 
@@ -85,7 +113,7 @@ own (`vito_dashboard_servers`) and changes none of Vito's. The servers are asked
 ## Limitations
 
 - It is a page, not an alarm: nothing is sent. The plugins it reads from send their own messages.
-- It knows what the other plugins last found out. "Check servers now" asks the servers, not the other plugins.
+- It knows what the other plugins last found out. "Check now" asks the servers and for new versions, not the other plugins.
 - It uses the classes of the other plugins to say the same as their pages. When one of them changes, its area says that
   it cannot be read until this plugin follows.
 - Updates are read from apt, so from Debian and Ubuntu only.

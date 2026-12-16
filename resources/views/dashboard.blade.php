@@ -2,6 +2,7 @@
     use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Item;
     use App\Vito\Plugins\Wrklst\VitoDashboard\Models\ServerCheck;
     use App\Vito\Plugins\Wrklst\VitoDashboard\Urls;
+    use App\Vito\Plugins\Wrklst\VitoDashboard\Versions\Versions;
 
     $urgent = $report->level(Item::URGENT);
     $rest = $report->level(Item::TODO, Item::BUSY);
@@ -71,6 +72,7 @@
         .card li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 12px 8px 16px; }
         .card li + li { border-top: 1px solid var(--border); }
         .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--todo); }
+        .dot.off { background: var(--muted); }
         .dot.ok { background: var(--ok); }
         .dot.urgent { background: var(--bad); }
         .dot.busy { background: var(--busy); }
@@ -84,6 +86,9 @@
         .stat dd { display: flex; gap: 8px; align-items: baseline; margin: 0; font-size: 13px; }
         .stat .dot { position: relative; top: -1px; }
         @media (max-width: 700px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stat { padding: 10px 12px; } }
+        .card .versions li { padding: 6px 16px; border: 0; font-size: 13px; }
+        .versions b { flex: 0 1 180px; font-weight: 500; }
+        .versions b + span { flex: 0 0 60px; font-variant-numeric: tabular-nums; }
         .notice { margin-top: 16px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); }
         .fine { padding: 40px 20px; text-align: center; }
         .fine svg { color: var(--ok); }
@@ -101,7 +106,7 @@
         </div>
         <form method="POST" action="{{ Urls::to('check', $keep) }}">
             @csrf
-            <button class="btn" type="submit" @disabled($checking)>Check servers now</button>
+            <button class="btn" type="submit" @disabled($checking)>Check now</button>
         </form>
     </div>
 
@@ -147,7 +152,7 @@
                                 </form>
                             @elseif ($item->url)
                                 {{-- Inside Vito's layout the page runs in a frame; the link has to leave it. --}}
-                                <a class="btn btn-small" href="{{ $item->url }}" target="_top" aria-label="Open: {{ $item->title }}">Open</a>
+                                <a class="btn btn-small" href="{{ $item->url }}" @if (str_starts_with($item->url, url('/'))) target="_top" @else target="_blank" rel="noopener" @endif aria-label="Open: {{ $item->title }}">Open</a>
                             @endif
                         </div>
                     </li>
@@ -160,6 +165,28 @@
         <section class="card fine">
             <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
             <p>Nothing needs your attention.</p>
+        </section>
+    @endif
+
+    @if ($versions !== [])
+        <section class="card" data-card="Versions">
+            <header><h2>Versions</h2><span class="muted">{{ $installation }}</span></header>
+            <ul class="versions">
+                @foreach ($versions as $version)
+                    <li data-state="{{ $version['state'] }}">
+                        <span class="dot {{ ['current' => 'ok', 'pending' => 'ok', 'outdated' => ''][$version['state']] ?? 'off' }}"></span>
+                        <b>{{ $version['name'] }}</b>
+                        <span>{{ $version['installed'] }}</span>
+                        <span class="muted">{{ match ($version['state']) {
+                            Versions::CURRENT => 'up to date',
+                            Versions::OUTDATED => $version['latest'] === null ? 'a new version is out' : "{$version['latest']} is out",
+                            Versions::PENDING => "{$version['latest']} is out, its image is not there yet",
+                            Versions::LOCAL => 'not from GitHub',
+                            default => 'newest not known',
+                        } }}{{ ($version['enabled'] ?? true) ? '' : ' · switched off' }}</span>
+                    </li>
+                @endforeach
+            </ul>
         </section>
     @endif
 

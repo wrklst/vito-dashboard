@@ -58,6 +58,11 @@ abstract class Source
         return $this->stats;
     }
 
+    protected function stat(Stat $stat): void
+    {
+        $this->stats[] = $stat;
+    }
+
     /**
      * @param  array<string, bool>|list<bool>  $each  For each one whether it is as it should be.
      */

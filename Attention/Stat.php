@@ -10,9 +10,10 @@ final readonly class Stat
     /**
      * @param  string  $what  Such as "up to date".
      * @param  string  $note  What the numbers leave out.
+     * @param  ?string  $label  Said instead of the numbers.
      * @param  bool  $complete  Whether everything could be counted. "All" is only said when it was.
      */
-    public function __construct(public int $good, public int $total, public string $what, public string $note = '', public bool $complete = true) {}
+    public function __construct(public int $good, public int $total, public string $what = '', public string $note = '', public bool $complete = true, public ?string $label = null) {}
 
     public function ok(): bool
     {
@@ -21,7 +22,7 @@ final readonly class Stat
 
     public function text(): string
     {
-        return ($this->ok() ? ($this->total === 1 ? '1' : "All {$this->total}") : "{$this->good} of {$this->total}")." {$this->what}";
+        return $this->label ?? ($this->ok() ? ($this->total === 1 ? '1' : "All {$this->total}") : "{$this->good} of {$this->total}")." {$this->what}";
     }
 
     /**
@@ -29,6 +30,6 @@ final readonly class Stat
      */
     public function toArray(): array
     {
-        return ['what' => $this->what, 'good' => $this->good, 'total' => $this->total, 'ok' => $this->ok(), 'note' => $this->note];
+        return ['text' => $this->text(), 'what' => $this->what, 'good' => $this->good, 'total' => $this->total, 'ok' => $this->ok(), 'note' => $this->note];
     }
 }

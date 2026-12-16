@@ -28,11 +28,14 @@ use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Viewer;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Console\TickCommand;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Database\SchemaManager;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Http\Middleware\InjectNavigation;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Jobs\CheckVersionsJob;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Jobs\InspectServerJob;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Models\ServerCheck;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Plugin;
 use App\Vito\Plugins\Wrklst\VitoDashboard\ServerFeatures\OpenDashboard;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Urls;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Versions\Installation;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Versions\Versions;
 use App\Vito\Plugins\Wrklst\VitoDockerOverview\Database\SchemaManager as DockerSchema;
 use App\Vito\Plugins\Wrklst\VitoDockerOverview\Models\DockerAction;
 use App\Vito\Plugins\Wrklst\VitoDockerOverview\Models\DockerServer;
@@ -42,7 +45,10 @@ use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Database\SchemaManager as Word
 use App\Vito\Plugins\Wrklst\VitoWordpressOverview\Models\WordpressSite;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
@@ -59,6 +65,10 @@ beforeEach(function (): void {
         $schema::forget();
     }
 
+    Cache::flush();
+    Http::preventStrayRequests();
+    // As if it were known that nothing is newer.
+    Cache::forever(Versions::CACHE, ['vito' => ['latest' => config('app.version'), 'url' => null, 'image' => null, 'checked_at' => now()->toIso8601String()]]);
     $this->user->update(['is_admin' => true]);
     $this->actingAs($this->user);
     $plugin = new Plugin;
@@ -79,7 +89,7 @@ beforeEach(function (): void {
 test('a vito where nothing is wrong has an empty list, and says what nobody watches', function (): void {
     $this->get(Urls::to())->assertOk()
         ->assertSee('Nothing needs your attention.')
-        ->assertSee('Watched: Servers, Deployments, Vito plugins.')
+        ->assertSee('Watched: Servers, Deployments, Vito.')
         ->assertSee('Not watched: Docker. The plugin Docker Overview is not installed or switched off.')
         ->assertSee('Not watched: Backups.')->assertSee('Not watched: Sites.')->assertSee('Not watched: WordPress.');
 
@@ -181,7 +191,10 @@ test('the round asks the servers that are due, once', function (): void {
     Queue::fake();
 
     $this->artisan('vito-dashboard:tick')->assertSuccessful();
-    Queue::assertNothingPushed();
+    $this->artisan('vito-dashboard:tick')->assertSuccessful();
+    Queue::assertNotPushed(InspectServerJob::class);
+    // New versions are looked for twice a day, not every time.
+    Queue::assertPushed(CheckVersionsJob::class, 1);
 
     $this->travel(60)->minutes();
     $this->artisan('vito-dashboard:tick');
@@ -328,10 +341,10 @@ test('the last deployment of a site counts, and plugins are for administrators',
     vdPlugin('VitoDashboard', ['name' => 'Dashboard', 'updates_available' => true]);
     $broken = vdPlugin('Other', ['name' => 'Other', 'is_enabled' => false]);
     PluginError::query()->create(['plugin_id' => $broken->id, 'error_type' => 'Error', 'error_message' => 'It fell over', 'is_fatal' => false, 'occurred_at' => now()]);
-    expect(($this->list)('Vito plugins'))->toBe(['todo: Dashboard has a new version', 'urgent: Other was switched off by an error']);
+    expect(($this->list)('Vito'))->toBe(['urgent: Other was switched off by an error', 'todo: Dashboard has a new version']);
 
     $this->user->update(['is_admin' => false]);
-    $this->get(Urls::to())->assertOk()->assertDontSee('It fell over')->assertDontSee('Vito plugins');
+    $this->get(Urls::to())->assertOk()->assertDontSee('It fell over')->assertDontSee('Versions');
 });
 
 test('a source that fails says so and leaves the others alone', function (): void {
@@ -472,7 +485,8 @@ test('how things stand is counted, and what is not known is not good', function 
         'Backups' => ['ok: All 2 sites backed up'],
         'Docker' => ['ok: 1 container fine', 'ok: 1 project up to date'],
         'WordPress' => ['ok: All 2 sites up to date'],
-        'Vito plugins' => ['ok: All 4 up to date'],
+        // These plugins did not come from GitHub.
+        'Vito' => ['ok: '.config('app.version').' up to date'],
     ]);
     $this->get(Urls::to())->assertOk()->assertSeeInOrder(['All 2 online', '1 up to date', 'All 2 sites backed up', 'Nothing needs your attention.']);
 
@@ -499,4 +513,100 @@ test('how things stand is counted, and what is not known is not good', function 
         'Servers' => ['ok: 1 reachable', 'not: 0 of 1 up to date'],
         'WordPress' => ['not: 0 of 2 sites up to date'],
     ]);
+});
+
+/**
+ * What GitHub and Docker Hub answer.
+ */
+function vdReleases(array $images, array $plugins = [], int $hub = 404): void
+{
+    $release = fn (string $tag, bool $early = false): array => ['tag_name' => $tag, 'draft' => false, 'prerelease' => $early, 'html_url' => "https://github.com/some/thing/releases/tag/{$tag}"];
+
+    Http::swap(new Factory);
+    Http::preventStrayRequests();
+    Http::fake([
+        'api.github.com/repos/vitodeploy/vito/releases*' => Http::response([$release('4.5.0-beta-1', true), $release('4.4.1'), $release('4.4.0'), $release('3.9.9')]),
+        ...collect($plugins)->mapWithKeys(fn (string $tag, string $repo): array => ["api.github.com/repos/{$repo}/releases/latest" => Http::response($release($tag))])->all(),
+        'api.github.com/*' => Http::response(['message' => 'Not Found'], 404),
+        'hub.docker.com/v2/repositories/vitodeploy/vito/tags/*' => fn ($request) => Http::response([], in_array(basename($request->url()), $images, true) ? 200 : $hub),
+    ]);
+}
+
+test('a new version of vito is told of once the image for the machine is there', function (): void {
+    $docker = tempnam(sys_get_temp_dir(), 'vd');
+    $mounts = tempnam(sys_get_temp_dir(), 'vd');
+    file_put_contents($mounts, "1 0 0:1 / / rw - overlay overlay rw\n2 1 0:2 / /var/www/html/storage rw - ext4 /dev/sda1 rw\n3 1 0:3 / /var/www/html/app/Vito/Plugins rw - ext4 /dev/sda1 rw\n");
+    $install = fn (string $machine): Installation => app()->instance(Installation::class, new Installation($docker, $mounts, $machine, '/var/www/html/app/Vito/Plugins'));
+    config(['app.version' => '4.3.0']);
+    $install('aarch64');
+
+    // Only the image for other machines is there.
+    vdReleases(['4.4.1']);
+    app(Versions::class)->check();
+    expect(app(Versions::class)->vito()['state'])->toBe(Versions::PENDING)->and(($this->list)('Vito'))->toBe([]);
+    $this->get(Urls::to())->assertOk()->assertSee('4.3.0 up to date')->assertSee('4.4.1 is out, its image is not there yet')->assertSee('Docker, ARM');
+
+    vdReleases(['4.4.1-arm64']);
+    app(Versions::class)->check();
+    expect(($this->list)('Vito'))->toBe(['todo: Vito 4.4.1 is out']);
+    $this->get(Urls::to())->assertSee('Pull vitodeploy/vito:4.4.1-arm64 and recreate the container.')->assertSee('4.3.0, 4.4.1 is out')->assertSee('target="_blank" rel="noopener"', false);
+
+    // Docker Hub does not say: better told of too early than never.
+    vdReleases([], hub: 429);
+    app(Versions::class)->check();
+    expect(app(Versions::class)->vito()['state'])->toBe(Versions::OUTDATED);
+
+    $install('x86_64');
+    expect(app(Versions::class)->vito()['tag'])->toBe('vitodeploy/vito:4.4.1');
+
+    // Updated since, without another look.
+    config(['app.version' => '4.4.1']);
+    expect(app(Versions::class)->vito()['state'])->toBe(Versions::CURRENT);
+    $this->travel(4)->days();
+    expect(app(Versions::class)->vito()['state'])->toBe(Versions::UNKNOWN);
+
+    // Who runs a pre-release hears of the next one.
+    config(['app.version' => '4.4.0-beta-1']);
+    app(Versions::class)->check();
+    expect(app(Versions::class)->vito()['latest'])->toBe('4.5.0-beta-1');
+
+    // The plugins are in the container itself: the next update takes them along.
+    config(['app.version' => '4.5.0']);
+    file_put_contents($mounts, "1 0 0:1 / / rw - overlay overlay rw\n2 1 0:2 / /var/www/html/storage rw - ext4 /dev/sda1 rw\n");
+    expect(($this->list)('Vito'))->toBe(['todo: The plugins are lost when the Vito container is replaced']);
+
+    unlink($docker);
+    expect(($this->list)('Vito'))->toBe([])->and(app(Versions::class)->vito()['tag'])->toBeNull();
+    unlink($mounts);
+});
+
+test('the versions of the plugins are compared with their newest releases', function (): void {
+    $old = vdPlugin('Old', ['version' => 'v0.9.0', 'repo' => 'https://github.com/wrklst/old-thing']);
+    vdPlugin('Newest', ['version' => 'v1.10.0', 'repo' => 'https://github.com/wrklst/newest.git', 'updates_available' => true, 'is_enabled' => false]);
+    vdPlugin('Private', ['repo' => 'https://github.com/wrklst/private']);
+    vdPlugin('Handmade');
+    $changed = $old->updated_at;
+    $this->travel(1)->hours();
+
+    vdReleases([], ['wrklst/old-thing' => 'v0.10.0', 'wrklst/newest' => 'v1.10.0']);
+    config(['app.version' => '4.4.1']);
+    $this->post(Urls::to('check'))->assertRedirect();
+
+    expect(collect(app(Versions::class)->plugins())->pluck('state', 'name')->all())->toBe(['Handmade' => 'local', 'Newest' => 'current', 'Old' => 'outdated', 'Private' => 'unknown'])
+        ->and(($this->list)('Vito'))->toBe(['todo: Old 0.10.0 is out'])
+        // Vito's own page knows as well, and the plugin does not look as if somebody had changed it.
+        ->and($old->refresh()->updates_available)->toBeTrue()
+        ->and($old->updated_at->equalTo($changed))->toBeTrue();
+    $this->get(Urls::to())->assertOk()->assertSeeInOrder(['1 of 3 plugins up to date', 'Versions', 'Vito', '4.4.1', 'up to date', 'Newest', '1.10.0', 'up to date · switched off', 'Old', '0.9.0', '0.10.0 is out', 'Private', 'newest not known']);
+
+    // GitHub is away: the last answer stays.
+    Http::swap(new Factory);
+    Http::fake(['*' => Http::response('', 500)]);
+    app(Versions::class)->check();
+    expect(($this->list)('Vito'))->toBe(['todo: Old 0.10.0 is out']);
+
+    $this->user->update(['is_admin' => false]);
+    Queue::fake();
+    $this->post(Urls::to('check'));
+    Queue::assertNotPushed(CheckVersionsJob::class);
 });

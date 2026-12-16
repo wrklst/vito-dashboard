@@ -10,6 +10,7 @@ use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Report;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Stat;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Viewer;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Database\SchemaManager;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Versions\Versions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -34,6 +35,8 @@ class ApiController extends Controller
             'items' => collect($report->sections)->flatMap(fn (array $items, string $label): array => array_map(fn (Item $item): array => ['area' => $label, ...$item->toArray()], $items))->values(),
             // How many are as they should be, by area.
             'stats' => (object) array_map(fn (array $stats): array => array_map(fn (Stat $stat): array => $stat->toArray(), $stats), $report->stats),
+            // For administrators: Vito and its plugins.
+            'versions' => $user->isAdmin() ? [app(Versions::class)->vito(), ...app(Versions::class)->plugins()] : [],
             // Areas nobody watches, with the plugin that would.
             'not_watched' => (object) $report->missing,
         ]);

@@ -15,8 +15,8 @@ return [
     'certificate_warning_days' => 14,
     'certificate_urgent_days' => 3,
 
-    // Whether GitHub is asked twice a day for new versions of the installed plugins, as the button in
-    // Admin → Plugins does.
+    // Whether GitHub is asked twice a day for new versions of Vito and of the installed plugins, and Docker Hub for
+    // the image of a new Vito.
     'check_plugin_updates' => true,
 
     // Whether the page gets an entry in Vito's main navigation and opens inside Vito's layout. Vito has no hook

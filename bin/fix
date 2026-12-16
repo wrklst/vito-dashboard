@@ -4,4 +4,4 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VITO="${VITO_PATH:-$ROOT/.vito/${VITO_REF:-4.3.0}}"
 cd "$ROOT"
-"$VITO/vendor/bin/pint" --config pint.json Attention Console Database Http Inspector Jobs Models ServerFeatures tests bin Plugin.php Urls.php config.php
+"$VITO/vendor/bin/pint" --config pint.json Attention Console Database Http Inspector Jobs Models ServerFeatures Versions tests bin Plugin.php Urls.php config.php

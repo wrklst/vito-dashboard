@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- The version of Vito itself: whether it is the newest, in a tile, on the list when a new one is out, and in a card with
+  the versions of all plugins. Only stable versions count, unless a pre-release is installed.
+- Where Vito runs in Docker the list names the image for the machine, on ARM the one with the tag `-arm64`. A release
+  whose image is not published yet is mentioned and is nothing to do yet.
+- A warning when the plugins are not in a volume and would be lost with the container.
+- Plugins are listed with the version that is out. "Check now" looks for new versions, too.
+
 ## 0.2.0
 
 - How things stand, at the top of the page: how many servers, WordPress sites, Docker projects and plugins are up to

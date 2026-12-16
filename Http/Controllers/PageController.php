@@ -13,9 +13,12 @@ use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Item;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Report;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Viewer;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Database\SchemaManager;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Jobs\CheckVersionsJob;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Jobs\InspectServerJob;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Models\ServerCheck;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Urls;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Versions\Installation;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Versions\Versions;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -39,6 +42,8 @@ class PageController extends Controller
 
         return view()->file(dirname(__DIR__, 2).'/resources/views/dashboard.blade.php', [
             'report' => $report,
+            'versions' => $viewer->user->isAdmin() ? [app(Versions::class)->vito(), ...app(Versions::class)->plugins()] : [],
+            'installation' => app(Installation::class)->describe(),
             'viewer' => $viewer,
             'checking' => $checking,
             // Servers that were never asked: nothing about them must not read as "all is well".
@@ -63,7 +68,7 @@ class PageController extends Controller
     }
 
     /**
-     * Ask the servers again what they need.
+     * Ask the servers again what they need, and what the newest versions are.
      */
     public function check(Request $request): RedirectResponse
     {
@@ -73,6 +78,10 @@ class PageController extends Controller
         $queued = ServerCheck::query()->whereIn('server_id', $viewer->serverIds())->get()->filter(fn (ServerCheck $check): bool => $check->isQueued())->pluck('server_id');
 
         $viewer->servers->where('status', ServerStatus::READY)->whereNotIn('id', $queued)->each(fn (Server $server) => InspectServerJob::start($server));
+
+        if ($viewer->user->isAdmin()) {
+            CheckVersionsJob::dispatch();
+        }
 
         return $this->back($request, 'The servers are being asked. This page refreshes by itself.');
     }

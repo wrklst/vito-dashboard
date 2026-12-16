@@ -5,9 +5,9 @@ namespace App\Vito\Plugins\Wrklst\VitoDashboard\Attention;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Sources\Backups;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Sources\Deployments;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Sources\Docker;
-use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Sources\Plugins;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Sources\Servers;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Sources\Sites;
+use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Sources\Vito;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Attention\Sources\Wordpress;
 use Throwable;
 
@@ -17,7 +17,7 @@ use Throwable;
 final class Report
 {
     /** @var list<class-string<Source>> In the order of the page. */
-    public const array SOURCES = [Sites::class, Servers::class, Backups::class, Docker::class, Wordpress::class, Deployments::class, Plugins::class];
+    public const array SOURCES = [Sites::class, Servers::class, Backups::class, Docker::class, Wordpress::class, Deployments::class, Vito::class];
 
     /** @var array<string, list<Item>> By the label of the source. */
     public array $sections = [];
