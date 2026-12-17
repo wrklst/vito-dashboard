@@ -3,6 +3,8 @@
 A plugin for [VitoDeploy](https://github.com/vitodeploy/vito) with one page that answers one question: what do I have
 to do? What is fine is only counted; what needs attention is listed.
 
+![The dashboard inside Vito: how things stand per area, then what is urgent and what is to do](docs/screenshot.png)
+
 ## What is on it
 
 At the top it says how things stand: "All 10 up to date", "24 of 26 sites up to date", and the same for sites online,
@@ -124,6 +126,32 @@ own (`vito_dashboard_servers`) and changes none of Vito's. The servers are asked
 `bin/ci` keeps a checkout of Vito in `.vito/`, installs the plugin and the four it reads from into it (from checkouts
 next to this one, or from GitHub) and runs code style, static analysis, the tests and a check with cached routes and
 configuration. `VITO_REF=4.x bin/ci` does the same against the moving release branch, `bin/fix` applies the code style.
+
+<!-- wrklst-plugins:start -->
+## Feedback and contributing
+
+Found a bug, something that reads wrong, or a case the plugin does not know? Please
+[open an issue](https://github.com/wrklst/vito-dashboard/issues/new). Say which version of the plugin and of Vito you run, and
+what you expected. Ideas and pull requests are just as welcome; for anything larger, an issue first saves both sides
+work. Before a pull request, run `bin/ci`.
+
+Security issues please not in a public issue: write to [tobias@wrklst.art](mailto:tobias@wrklst.art). The same
+address is there for anything else, too.
+
+## More plugins for Vito
+
+Made and used by [WrkLst](https://github.com/wrklst) for their own servers, all open source and installable from
+**Admin → Plugins** in Vito:
+
+| Plugin | What it does |
+| --- | --- |
+| **Dashboard** (this one) | Everything that needs attention on one page: updates, restarts, sites and containers that are down, failed backups, new versions of Vito and its plugins. |
+| [Site Monitor](https://github.com/wrklst/vito-site-monitor) | Checks every site every few minutes, says when one is down and when it is back, and warns before certificates expire. |
+| [Backup Policies](https://github.com/wrklst/vito-backup-policies) | Nightly backups of whole sites, files and databases in one archive, kept as long as you set, with download and restore. |
+| [WordPress Overview](https://github.com/wrklst/vito-wordpress-overview) | All WordPress sites with waiting core, plugin and theme updates, and the updates installed from one place. |
+| [Docker Overview](https://github.com/wrklst/vito-docker-overview) | The Docker containers of all servers by compose project: what runs, what can be updated, restart and update with a safe routine. |
+| [SSH Access](https://github.com/wrklst/vito-ssh-access) | Who may log in where: keys of people given access to Linux users of servers, and taken away again, one by one. |
+<!-- wrklst-plugins:end -->
 
 ## License
 
