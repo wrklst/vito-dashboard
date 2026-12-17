@@ -330,6 +330,9 @@ test('updates of wordpress sites come from the wordpress overview', function ():
 
     $site->update(['checked_at' => now()->subDay()]);
     expect(($this->list)('WordPress'))->toBe(['todo: 1 WordPress site not checked lately']);
+
+    $site->update(['checked_at' => now(), 'images' => ['checked' => 40, 'count' => 3, 'images' => []]]);
+    expect(($this->list)('WordPress'))->toBe(['todo: shop.example: 3 article images incomplete']);
 });
 
 test('the last deployment of a site counts, and plugins are for administrators', function (): void {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- WordPress: article images without all the sizes of the theme are on the list (from WordPress Overview 0.5.0 on).
+
 ## 0.3.0
 
 - The version of Vito itself: whether it is the newest, in a tile, on the list when a new one is out, and in a card with

@@ -68,6 +68,15 @@ class Wordpress extends Source
                 $stale[] = $domain;
             }
 
+            // Older versions of the plugin do not look at images and have no such attribute.
+            $images = $record->getAttribute('images');
+            $broken = is_array($images) ? (int) ($images['count'] ?? 0) : 0;
+
+            if ($broken > 0) {
+                $items[] = new Item(Item::TODO, "{$domain}: {$broken} article ".Str::plural('image', $broken).' incomplete',
+                    'A page that shows one of them may fail. "Repair images" makes the missing sizes.', $server, Urls::inVito());
+            }
+
             $waiting = $record->waiting();
 
             if ($waiting !== []) {

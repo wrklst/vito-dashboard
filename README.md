@@ -18,7 +18,7 @@ Below that, what is urgent stands in one card, "Now". Everything else follows by
 | Servers | Not reachable; a service failed; a background process does not run; a disk is 90 % full | Updates, with the number of security updates; a restart is needed; a disk is 80 % full; a service is stopped; automatic updates are off | Vito and this plugin |
 | Backups | No good backup for 36 hours; one of Vito's own backups failed | The last backup failed, an earlier one is recent; a site is not backed up | [Backup Policies](https://github.com/wrklst/vito-backup-policies) |
 | Docker | A container is unhealthy, keeps restarting or crashed; an update or a restart failed | A container is stopped; a project has an update | [Docker Overview](https://github.com/wrklst/vito-docker-overview) |
-| WordPress | An update failed | Updates of WordPress, its plugins and themes; a site could not be checked | [WordPress Overview](https://github.com/wrklst/vito-wordpress-overview) |
+| WordPress | An update failed | Updates of WordPress, its plugins and themes; article images without all their sizes; a site could not be checked | [WordPress Overview](https://github.com/wrklst/vito-wordpress-overview) |
 | Deployments | | The last deployment of a site failed | Vito |
 | Vito (administrators) | Vito switched a plugin off because it failed | A new version of Vito or of a plugin; plugins that would be lost with the container | GitHub, Docker Hub |
 
