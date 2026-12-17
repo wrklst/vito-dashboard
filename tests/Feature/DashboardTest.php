@@ -333,6 +333,10 @@ test('updates of wordpress sites come from the wordpress overview', function ():
 
     $site->update(['checked_at' => now(), 'images' => ['checked' => 40, 'count' => 3, 'images' => []]]);
     expect(($this->list)('WordPress'))->toBe(['todo: shop.example: 3 article images incomplete']);
+
+    // Images whose file is gone are told apart: no repair helps them.
+    $site->update(['images' => ['checked' => 40, 'count' => 0, 'images' => [], 'lost' => 1, 'lost_images' => [['id' => 5, 'post' => 6]]]]);
+    expect(($this->list)('WordPress'))->toBe(['todo: shop.example: 1 article image without file']);
 });
 
 test('the last deployment of a site counts, and plugins are for administrators', function (): void {

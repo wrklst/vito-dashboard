@@ -77,6 +77,14 @@ class Wordpress extends Source
                     'A page that shows one of them may fail. "Repair images" makes the missing sizes.', $server, Urls::inVito());
             }
 
+            // From WordPress Overview 0.5.1 on: images whose file is gone, which no repair brings back.
+            $lost = is_array($images) ? (int) ($images['lost'] ?? 0) : 0;
+
+            if ($lost > 0) {
+                $items[] = new Item(Item::TODO, "{$domain}: {$lost} article ".Str::plural('image', $lost).' without file',
+                    'The file is no longer on the server. Upload the image again, or choose another one for the article.', $server, Urls::inVito());
+            }
+
             $waiting = $record->waiting();
 
             if ($waiting !== []) {

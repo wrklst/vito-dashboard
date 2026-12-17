@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- WordPress: article images whose file is gone are on the list apart, "N article images without file" (from WordPress
+  Overview 0.5.1 on); no repair helps them.
+
 ## 0.3.1
 
 - WordPress: article images without all the sizes of the theme are on the list (from WordPress Overview 0.5.0 on).
