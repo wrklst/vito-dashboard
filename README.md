@@ -8,7 +8,7 @@ to do? What is fine is only counted; what needs attention is listed.
 ## What is on it
 
 At the top it says how things stand: "All 10 up to date", "24 of 26 sites up to date", and the same for sites online,
-certificates, backups, containers and plugins. What could not be checked, or not lately, does not count as good.
+certificates, backups, containers and plugins. A server, site or plugin not checked lately does not count as up to date.
 
 Below that, what is urgent stands in one card, "Now". Everything else follows by area.
 
@@ -16,15 +16,14 @@ Below that, what is urgent stands in one card, "Now". Everything else follows by
 | --- | --- | --- | --- |
 | Sites | A site is down; its certificate expires within 3 days | A certificate expires within 14 days; sites are no longer checked | [Site Monitor](https://github.com/wrklst/vito-site-monitor) |
 | Servers | Not reachable; a service failed; a background process does not run; a disk is 90 % full | Updates, with the number of security updates; a restart is needed; a disk is 80 % full; a service is stopped; automatic updates are off | Vito and this plugin |
-| Backups | No good backup for 36 hours; one of Vito's own backups failed | The last backup failed, an earlier one is recent; a site is not backed up | [Backup Policies](https://github.com/wrklst/vito-backup-policies) |
+| Backups | No good backup for 36 hours; one of Vito's own backups failed | The last backup failed, an earlier one is recent; a site has no backup plan | [Backup Policies](https://github.com/wrklst/vito-backup-policies) |
 | Docker | A container is unhealthy, keeps restarting or crashed; an update or a restart failed | A container is stopped; a project has an update | [Docker Overview](https://github.com/wrklst/vito-docker-overview) |
-| WordPress | An update failed | Updates of WordPress, its plugins and themes; article images without all their sizes; a site could not be checked | [WordPress Overview](https://github.com/wrklst/vito-wordpress-overview) |
+| WordPress | An update failed and updates are still waiting | Updates of WordPress, its plugins and themes; article images without all their sizes; the check of a site could not connect or did not finish | [WordPress Overview](https://github.com/wrklst/vito-wordpress-overview) |
 | Deployments | | The last deployment of a site failed | Vito |
 | Vito (administrators) | Vito switched a plugin off because it failed | A new version of Vito or of a plugin; plugins that would be lost with the container | GitHub, Docker Hub |
 
-An area whose plugin is not installed is named at the bottom as not watched, so an empty page never means more than it
-says. The same goes for findings that are old, for a server that could not be asked and for a source that fails: each
-is a line on the list.
+An area whose plugin is not installed is named at the bottom as not watched. There is a line on the list when a server
+could not be asked, when a source fails, and when findings about servers, sites or containers are old.
 
 Decisions are respected and not listed: a paused site, a backup plan that is switched off, a container that was stopped
 on the Docker page within the last 7 days, a project that is left out of "Update all".
@@ -55,9 +54,9 @@ The scheduler of Vito and a worker for its queue `ssh` have to run, as Vito need
 ## Versions
 
 The card "Versions" shows administrators which version of Vito and of each plugin is installed and whether a newer one is
-out. GitHub is asked twice a day and with "Check now". Nothing about the installation is sent along. Only stable versions
-count, unless a pre-release of Vito is installed. An answer counts for three days; after that the newest version is "not
-known".
+out. GitHub is asked twice a day and with "Check now". It sees which plugins are asked about, not which versions are
+installed. Only stable versions count, unless a pre-release of Vito is installed. An answer counts for three days; after
+that the newest version is "not known".
 
 ### Vito in Docker
 
@@ -84,7 +83,8 @@ container and is not reported.
 ## Settings
 
 Create `config/vito-dashboard.php` in the Vito installation with the keys that differ, and rebuild the configuration
-cache if Vito uses one (`php artisan config:cache`).
+cache if Vito uses one (`php artisan config:cache`). Vito's update script removes this file, and a new container starts
+without it: repeat both steps afterwards.
 
 | Key | Default | |
 | --- | --- | --- |
@@ -110,7 +110,8 @@ project of the server, as in Vito. Vito and its plugins are shown to administrat
 ## Installation
 
 In Vito: **Admin → Plugins**, install the plugin from this repository's URL, then enable it. It creates one table of its
-own (`vito_dashboard_servers`) and changes none of Vito's. The servers are asked for the first time within five minutes.
+own (`vito_dashboard_servers`) and by itself changes one thing in Vito's: the mark that a plugin has a new version. The
+servers are asked for the first time within five minutes.
 
 ## Limitations
 
@@ -145,16 +146,16 @@ Made and used by [WrkLst](https://github.com/wrklst) for their own servers, all 
 
 | Plugin | What it does |
 | --- | --- |
-| **Dashboard** (this one) | Everything that needs attention on one page: updates, restarts, sites and containers that are down, failed backups, new versions of Vito and its plugins. |
+| **Dashboard** (this one) | Everything that needs attention on one page: updates, restarts, new versions of Vito and its plugins; with the plugins below also sites and containers that are down, and failed backups. |
 | [Site Monitor](https://github.com/wrklst/vito-site-monitor) | Checks every site every few minutes, says when one is down and when it is back, and warns before certificates expire. |
-| [Backup Policies](https://github.com/wrklst/vito-backup-policies) | Nightly backups of whole sites, files and databases in one archive, kept as long as you set, with download and restore. |
+| [Backup Policies](https://github.com/wrklst/vito-backup-policies) | Nightly site backups: files and MySQL or MariaDB databases in one archive, kept as long as you set, with restore. |
 | [WordPress Overview](https://github.com/wrklst/vito-wordpress-overview) | All WordPress sites with waiting core, plugin and theme updates, and the updates installed from one place. |
 | [Docker Overview](https://github.com/wrklst/vito-docker-overview) | The Docker containers of all servers by compose project: what runs, what can be updated, restart and update with a safe routine. |
 | [SSH Access](https://github.com/wrklst/vito-ssh-access) | Who may log in where: keys of people given access to Linux users of servers, and taken away again, one by one. |
 
 ### Moving to Vito?
 
-Moving servers from SpinupWP or Laravel Forge? Use the [Vito Migrator](https://github.com/wrklst/migrate-server-to-vito)
+Moving Hetzner Cloud servers from SpinupWP or Laravel Forge? Use the [Vito Migrator](https://github.com/wrklst/migrate-server-to-vito)
 together with your AI assistant (we recommend [Herd Studio](https://herd.laravel.com)) to migrate your servers and sites
 cleanly: it records what every site is set up with, says what a move would lose, and walks through the move step by step.
 <!-- wrklst-plugins:end -->
