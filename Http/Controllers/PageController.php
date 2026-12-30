@@ -4,7 +4,6 @@ namespace App\Vito\Plugins\Wrklst\VitoDashboard\Http\Controllers;
 
 use App\Actions\Server\RebootServer;
 use App\Actions\Server\Update;
-use App\Actions\Server\UpdateKernel;
 use App\Enums\ServerStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Server;
@@ -23,7 +22,9 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Throwable;
 
 /**
  * The page: what needs attention on the servers a person may see, and the few things that can be done right there.
@@ -109,11 +110,19 @@ class PageController extends Controller
         // Written down first: a restart can take the answer of the server along.
         $check->fill(['action' => $action, 'action_at' => now(), 'recheck_after' => now()->addMinutes(3)])->save();
 
-        match ($action) {
-            ServerCheck::RESTART => app(RebootServer::class)->reboot($server),
-            ServerCheck::KERNEL => app(UpdateKernel::class)->updateKernel($server),
-            default => app(Update::class)->update($server),
-        };
+        try {
+            match ($action) {
+                ServerCheck::RESTART => app(RebootServer::class)->reboot($server),
+                ServerCheck::KERNEL => app(UpdateWithNewPackages::class)->run($server),
+                default => app(Update::class)->update($server),
+            };
+        } catch (Throwable $e) {
+            // Nothing was started: the server is not on its way.
+            $check->fill(['action' => null, 'action_at' => null, 'recheck_after' => null])->save();
+            report($e);
+
+            return $this->back($request, "{$server->name} was not updated: ".($e instanceof ValidationException ? $e->getMessage() : 'Vito could not ask it for its updates.'));
+        }
 
         return $this->back($request, $action === ServerCheck::RESTART ? "{$server->name} is restarting." : "{$server->name} is being updated.");
     }

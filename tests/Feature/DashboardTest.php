@@ -169,8 +169,29 @@ test('a server is updated and restarted from the page', function (): void {
     vdCheck($this->server);
     expect(($this->list)('Servers'))->toBe([]);
 
-    $this->post($url('kernel'))->assertRedirect();
-    Queue::assertPushed(UpdateKernelJob::class);
+    if (class_exists(UpdateKernelJob::class)) {
+        // Vito up to 4.3: an update of its own.
+        $this->post($url('kernel'))->assertRedirect();
+        Queue::assertPushed(UpdateKernelJob::class);
+    } else {
+        // Vito from 4.4 on: the server is asked anew, and what it holds back and its new kernel are approved for the update.
+        SSH::fake(implode("\n", [
+            'Available updates: 3',
+            'Kernel updates: 1',
+            'VITO_PKG|linux-image-generic|6.8.0-50|6.8.0-51|noble-security|kernel',
+            'VITO_PKG|libheld|1.0|1.1|noble-updates|held_back',
+            'VITO_PKG|libignored|2.0|2.1|noble-updates|held_back',
+        ]));
+        $this->server->refresh()->jsonUpdate('feature_data', 'package_updates', ['ignored' => ['libignored' => '2.1']]);
+        Queue::fake();
+
+        $this->post($url('kernel'))->assertRedirect()->assertSessionHas('vito-dashboard.status', 'web-one is being updated.');
+        Queue::assertPushed(UpdateJob::class);
+        $stored = $this->server->refresh()->feature_data['package_updates'];
+        expect($stored['kernel_approved'])->toBeTrue()->and($stored['approved'])->toBe(['libheld'])
+            ->and($this->server->status)->toBe(ServerStatus::UPDATING);
+        SSH::fake();
+    }
     $this->server->refresh()->update(['status' => ServerStatus::READY]);
     $this->travel(1)->minutes();
     vdCheck($this->server);

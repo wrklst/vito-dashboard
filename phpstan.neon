@@ -13,3 +13,10 @@ parameters:
         - tests
         - vendor (?)
         - resources
+    # The update with new packages calls what only one version of Vito has (UpdateWithNewPackages: up to 4.3 the
+    # kernel update, from 4.4 on the approvals). Each version sees only the other half as missing.
+    ignoreErrors:
+        -
+            identifiers: [method.notFound, argument.templateType, class.notFound]
+            path: Http/Controllers/UpdateWithNewPackages.php
+            reportUnmatched: false

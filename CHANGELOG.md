@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3
+
+- Vito 4.4: "Update and restart" works again. Vito 4.4 installs held-back packages and new kernels only once they are
+  approved; the button asks the server for its updates anew and approves exactly those (held-back packages that were
+  ignored in Vito stay ignored), then updates. Up to Vito 4.3 it does what it did before.
+- When Vito cannot ask the server or the updates changed meanwhile, nothing is started and the page says so.
+
 ## 0.3.2
 
 - WordPress: article images whose file is gone are on the list apart, "N article images without file" (from WordPress
