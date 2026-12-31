@@ -34,8 +34,10 @@ else has a button that opens the page where it is taken care of.
 ## Where it is
 
 - **At the top of Vito's main navigation**, with the number of things to do: red when something is urgent, grey
-  otherwise. Vito has no hook for plugins to add navigation, so a small script is added to Vito's pages for this; set
-  `vito-dashboard.vito_navigation` to `false` to keep Vito's pages untouched.
+  otherwise. It opens inside Vito's layout. From Vito 4.4 on the entry is Vito's own (the plugin registers it); a small
+  script added to Vito's pages puts the number and the plugin's icon on it and shows the page in a frame. Up to Vito
+  4.3, which has no place for plugins in the navigation, the script adds the entry itself. Set
+  `vito-dashboard.vito_navigation` to `false` for neither.
 - **At `/attention`**, the same page on its own.
 - **In the Features of every server**, as "Dashboard → Open".
 
@@ -120,7 +122,7 @@ servers are asked for the first time within five minutes.
 - It uses the classes of the other plugins to say the same as their pages. When one of them changes, its area says that
   it cannot be read until this plugin follows.
 - Updates are read from apt, so from Debian and Ubuntu only.
-- The entry in Vito's navigation relies on Vito's markup and silently does nothing when that changes.
+- Up to Vito 4.3 the entry in Vito's navigation relies on Vito's markup and silently does nothing when that changes.
 
 ## Development
 

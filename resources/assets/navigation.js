@@ -4,10 +4,13 @@
  * something is urgent. The entry opens the plugin's page inside Vito's layout, in place of the page's content. The
  * page runs in a frame of its own address, so neither side's styles or scripts can disturb the other.
  *
- * Vito renders its pages with React and offers plugins no place in its navigation. Everything here is therefore
- * put in place after each render and borrows the markup of Vito's own entries to look native. If Vito's markup
- * changes and the navigation is not found, nothing happens: the page stays reachable at its own address and from
- * the Features of every server. */
+ * From Vito 4.4 on, Vito shows the entry itself (data-native): it leads to the plugin's own page, and this script
+ * only adds the icon and the number and opens the page inside the layout instead. If the script fails, the entry
+ * still works.
+ *
+ * Up to Vito 4.3 there is no place for plugins in the navigation. The entry is then put in place after each render
+ * and borrows the markup of Vito's own entries to look native. If Vito's markup changes and the navigation is not
+ * found, nothing happens: the page stays reachable at its own address and from the Features of every server. */
 (() => {
   'use strict';
 
@@ -18,6 +21,7 @@
   const OVERVIEW = me.dataset.overview;
   const PAGE = me.dataset.page;
   const SUMMARY = me.dataset.summary;
+  const NATIVE = me.hasAttribute('data-native');
   const PARAM = 'attention';
   // The pages of these plugins open the same way. Only one can be shown.
   const SIBLINGS = ['wordpress-overview', 'docker-overview', 'ssh-access', 'site-monitor'];
@@ -55,7 +59,16 @@ html.${OPEN} main[data-slot="sidebar-inset"] > :not(header):not(#${HOST}) { disp
     return new URL(link.href, location.href).pathname.replace(/\/+$/, '');
   }
 
-  /** The entry of Vito's navigation whose address is the wanted one; ours goes right before it. */
+  /** The entry Vito shows for the plugin (from 4.4 on): the one that leads to the page. */
+  function nativeEntry() {
+    const page = new URL(PAGE, location.href).pathname;
+    for (const link of document.querySelectorAll('ul[data-slot="sidebar-menu"] a[href]')) {
+      if (path(link) === page) return link.closest('li');
+    }
+    return null;
+  }
+
+  /** The entry of Vito's navigation whose address is the wanted one; ours goes right before it (up to 4.3). */
   function entry(wanted) {
     for (const link of document.querySelectorAll('ul[data-slot="sidebar-menu"] a[data-slot="sidebar-menu-button"]')) {
       if (path(link) === wanted && !link.closest(`[${ITEM}]`) && !link.closest(SIBLING_ITEMS)) {
@@ -72,33 +85,64 @@ html.${OPEN} main[data-slot="sidebar-inset"] > :not(header):not(#${HOST}) { disp
     return url.pathname + url.search + url.hash;
   }
 
-  /** Put the entry before one of Vito's and keep it up to date. value: what the entry opens. */
-  function addEntry(kind, next, value) {
-    if (!next || !next.parentElement) return;
+  function onClick(event) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    open(event.currentTarget.dataset.opens);
+  }
 
-    const list = next.parentElement;
-    let item = list.querySelector(`[${ITEM}="${kind}"]`);
-
-    if (!item) {
-      item = next.cloneNode(true);
-      item.setAttribute(ITEM, kind);
-      item.hidden = false;
-      const link = item.querySelector('a');
-      if (!link) return;
-      link.removeAttribute('data-state');
-      link.title = 'Dashboard';
-      link.setAttribute('aria-label', 'Dashboard');
-      // Only the icon takes up room, as in Vito's own entries.
-      link.innerHTML = `${ICON}<span data-label>Dashboard</span><span data-count></span>`;
-      link.addEventListener('click', (event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-        event.preventDefault();
-        event.stopPropagation();
-        open(link.dataset.opens);
-      });
-      next.before(item);
+  /** Vito's own entry, with the plugin's icon, the number and the click that opens the page in place (from 4.4 on). */
+  function nativeItem(kind) {
+    const item = nativeEntry();
+    const link = item && item.querySelector('a');
+    if (!link) return null;
+    if (item.getAttribute(ITEM) !== kind) item.setAttribute(ITEM, kind);
+    // Vito offers plugins only Lucide icons; the entry gets the plugin's own in place of the stand-in.
+    if (!link.querySelector('svg[data-vito-dashboard-icon]')) {
+      const stand = link.querySelector('svg');
+      const icon = ICON.replace('<svg ', '<svg data-vito-dashboard-icon ');
+      if (stand) stand.outerHTML = icon;
+      else link.insertAdjacentHTML('afterbegin', icon);
     }
+    if (!link.querySelector('[data-count]')) link.insertAdjacentHTML('beforeend', '<span data-count></span>');
+    // React may put a new element in its place; that one gets the click, too.
+    if (!link.__vitoDashboard) {
+      link.__vitoDashboard = true;
+      link.addEventListener('click', onClick);
+    }
+    return item;
+  }
 
+  /** Up to Vito 4.3: a copy of one of Vito's entries, made into ours and put right before it. */
+  function createItem(kind, next) {
+    const item = next.cloneNode(true);
+    item.setAttribute(ITEM, kind);
+    item.hidden = false;
+    const link = item.querySelector('a');
+    if (!link) return null;
+    link.removeAttribute('data-state');
+    link.title = 'Dashboard';
+    link.setAttribute('aria-label', 'Dashboard');
+    // Only the icon takes up room, as in Vito's own entries.
+    link.innerHTML = `${ICON}<span data-label>Dashboard</span><span data-count></span>`;
+    link.addEventListener('click', onClick);
+    next.before(item);
+    return item;
+  }
+
+  /** Find or make the entry and keep it up to date. value: what the entry opens. next: up to 4.3, Vito's entry ours precedes. */
+  function addEntry(kind, next, value) {
+    let item;
+
+    if (NATIVE) {
+      item = nativeItem(kind);
+    } else if (next && next.parentElement) {
+      item = next.parentElement.querySelector(`[${ITEM}="${kind}"]`) || createItem(kind, next);
+    }
+    if (!item || !item.parentElement) return;
+
+    const list = item.parentElement;
     // Only real changes are written: this runs after every change to the page, and writing would be one.
     const link = item.querySelector('a');
     if (!link) return;
@@ -132,6 +176,10 @@ html.${OPEN} main[data-slot="sidebar-inset"] > :not(header):not(#${HOST}) { disp
   }
 
   function addEntries() {
+    if (NATIVE) {
+      addEntry('main', null, ALL);
+      return;
+    }
     // At the top of the list that holds Sites. The logo above it is a list of its own and leads to the servers too.
     const sites = entry('/sites');
     addEntry('main', sites && sites.parentElement.firstElementChild, ALL);
@@ -199,7 +247,7 @@ html.${OPEN} main[data-slot="sidebar-inset"] > :not(header):not(#${HOST}) { disp
       scheduled = false;
       try {
         render();
-        if (entry('/sites')) loadSummary();
+        if (NATIVE ? nativeEntry() : entry('/sites')) loadSummary();
       } catch {
         // Vito's markup is not what this script expects. It stays out of the way.
       }

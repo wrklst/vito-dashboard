@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.4
+
+- Vito 4.4: the entry "Dashboard" is Vito's own navigation entry, at the top; the plugin no longer builds it from
+  Vito's markup. It keeps its icon and the number of things to do and still opens the page inside Vito's layout. Up
+  to Vito 4.3 nothing changes.
+
 ## 0.3.3
 
 - Vito 4.4: "Update and restart" works again. Vito 4.4 installs held-back packages and new kernels only once they are

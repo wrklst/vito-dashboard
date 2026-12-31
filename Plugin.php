@@ -18,6 +18,9 @@ use Illuminate\Support\Facades\Route;
 
 class Plugin extends AbstractPlugin
 {
+    /** Vito from 4.4 on. */
+    private const string NAVIGATION_ITEM = 'App\\Plugins\\RegisterNavigationItem';
+
     public const string FEATURE = 'vito-dashboard';
 
     protected string $name = 'Dashboard';
@@ -31,6 +34,7 @@ class Plugin extends AbstractPlugin
         in_array(TickCommand::class, RegisterCommand::get(), true) || RegisterCommand::make(TickCommand::class)->register();
 
         $this->registerRoutes();
+        $this->registerNavigation();
 
         // Vito refuses a feature that is registered twice, and it switches a plugin off whose start fails. The feature
         // is already there when the configuration was cached while the plugin was running.
@@ -60,6 +64,33 @@ class Plugin extends AbstractPlugin
     public function uninstall(): void
     {
         app(SchemaManager::class)->uninstall();
+    }
+
+    /**
+     * Whether Vito lists plugin entries in its own navigation (from 4.4 on). Up to 4.3 the navigation script adds the
+     * entries itself.
+     */
+    public static function hasNativeNavigation(): bool
+    {
+        return class_exists(self::NAVIGATION_ITEM);
+    }
+
+    /**
+     * The entry "Dashboard" at the top of Vito's main navigation. It leads to the plugin's own page; the navigation script adds the plugin's icon and the number of things to do and opens the page inside Vito's layout instead.
+     */
+    private function registerNavigation(): void
+    {
+        if (! self::hasNativeNavigation() || ! config('vito-dashboard.vito_navigation', true)) {
+            return;
+        }
+
+        $item = self::NAVIGATION_ITEM;
+        // Vito starts its plugins anew with an empty list, but a plugin that is started twice must not fail.
+        $registered = $item::get();
+
+        if (! array_key_exists('vito-dashboard', $registered)) {
+            $item::make('vito-dashboard')->label('Dashboard')->url('/'.Urls::PREFIX)->icon('layout-dashboard')->order(0)->register();
+        }
     }
 
     private function registerRoutes(): void

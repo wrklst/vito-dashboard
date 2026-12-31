@@ -18,6 +18,7 @@ use App\Models\Site;
 use App\Models\StorageProvider;
 use App\Models\User;
 use App\Models\Worker;
+use App\Plugins\RegisterNavigationItem;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Database\SchemaManager as BackupSchema;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SitePlan;
 use App\Vito\Plugins\Wrklst\VitoBackupPolicies\Models\SiteRun;
@@ -452,6 +453,28 @@ test('the navigation script goes on the pages of vito, not on the page itself, a
 
     (new Plugin)->boot();
     expect((new OpenDashboard($this->server))->form()?->toArray())->toBeArray();
+});
+
+test('from vito 4.4 on the entry is in vito\'s own navigation, and the script only adds to it', function (): void {
+    $page = $this->get('/servers')->assertOk();
+
+    if (! Plugin::hasNativeNavigation()) {
+        $page->assertDontSee('data-native', false);
+
+        return;
+    }
+
+    $page->assertSee('data-native', false);
+    expect(RegisterNavigationItem::get()[Plugin::FEATURE])->toMatchArray(['label' => 'Dashboard', 'url' => '/'.Urls::PREFIX, 'icon' => 'layout-dashboard', 'order' => 0, 'location' => 'main']);
+
+    // Started again, it neither fails nor adds a second entry.
+    (new Plugin)->boot();
+    expect(array_keys(RegisterNavigationItem::get()))->toBe([Plugin::FEATURE]);
+
+    // Switched off, there is no entry.
+    config([RegisterNavigationItem::CONFIG_KEY => [], 'vito-dashboard.vito_navigation' => false]);
+    (new Plugin)->boot();
+    expect(RegisterNavigationItem::get())->toBe([]);
 });
 
 test('forty sites with updates are read in a fixed number of queries', function (): void {

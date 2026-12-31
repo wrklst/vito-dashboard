@@ -2,6 +2,7 @@
 
 namespace App\Vito\Plugins\Wrklst\VitoDashboard\Http\Middleware;
 
+use App\Vito\Plugins\Wrklst\VitoDashboard\Plugin;
 use App\Vito\Plugins\Wrklst\VitoDashboard\Urls;
 use Closure;
 use Illuminate\Http\Request;
@@ -46,7 +47,8 @@ final class InjectNavigation
             $tag = '<script src="'.e(Urls::asset('navigation.js')).'" '.self::MARKER
                 .' data-overview="'.e(Urls::to('', ['embed' => 1])).'"'
                 .' data-page="'.e(Urls::to()).'"'
-                .' data-summary="'.e(Urls::to('summary')).'" defer></script>';
+                .' data-summary="'.e(Urls::to('summary')).'"'
+                .(Plugin::hasNativeNavigation() ? ' data-native' : '').' defer></script>';
 
             // Laravel keeps what a response was made from (for Inertia: the view with the page's data) and forgets it
             // when the content is replaced. Vito's own tests and other middleware read it, so it is put back.
